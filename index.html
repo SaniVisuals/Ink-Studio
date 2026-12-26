@@ -47,7 +47,12 @@ header .ic svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width
 
 <style>
 #stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center;padding:12px;touch-action:none;overflow:hidden}
-#page{background:#fff;box-shadow:0 10px 40px #0008;border-radius:2px;touch-action:none;display:block}
+#page{position:absolute;left:0;top:0;touch-action:none;display:block}
+#zoomBar{position:absolute;left:10px;top:10px;display:flex;gap:6px;z-index:2}
+#zoomBar button{min-height:40px;min-width:40px;padding:0 10px;border-radius:10px;background:#211e29e6;font-size:14px}
+#sheetTog{display:flex;width:100%;justify-content:center;align-items:center;gap:6px;min-height:30px;border:0;border-radius:0;background:none;color:var(--mute);font-size:13px;padding:0;margin:-8px 0 4px}
+#sheet.min{padding-bottom:0}
+#sheet.min .p{display:none!important}
 #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
 #empty button{pointer-events:auto;font-size:17px;padding:0 22px;min-height:54px}
 #dims,#toast{position:absolute;left:50%;transform:translateX(-50%);background:#000c;padding:5px 12px;border-radius:8px;font-size:13px;pointer-events:none;display:none;font-variant-numeric:tabular-nums}
@@ -59,6 +64,7 @@ header .ic svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width
 </style>
 <div id="stage">
   <canvas id="page"></canvas>
+  <div id="zoomBar"><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button id="zFit">Fit</button><button id="zSel">Design</button></div>
   <canvas id="tryc"></canvas>
   <div id="tryEmpty"><button class="pri" id="tryCam">Take a body photo</button><button id="tryImp">Choose a photo</button><span>Photo of the arm, leg or back where the tattoo will go.</span></div>
   <div id="empty"><button class="pri" id="addBig">+ Add a design</button></div>
@@ -98,6 +104,7 @@ nav button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width
 nav button.on{color:var(--acc2);background:none}
 </style>
 <div id="sheet">
+  <button id="sheetTog">▾ Hide controls</button>
   <div class="p" data-p="add">
     <div class="row"><button class="pri" id="addImg">+ Add image</button><button id="saveBtn">Save design</button></div>
     <div class="row"><button id="newBtn">New page</button></div>
@@ -148,12 +155,15 @@ nav button.on{color:var(--acc2);background:none}
   <div class="p" data-p="print">
     <div class="seg" id="dens"></div>
     <div class="seg" id="paper"></div>
+    <label class="s">Safety margin<input type="range" id="safe" min="0" max="20" step="1"><output></output></label>
     <div class="row"><button id="mirrorPage">Mirror whole page</button><button id="prevBtn">Print preview</button></div>
     <div class="row"><button class="pri" id="printBtn">Print stencil</button></div>
     <div id="bar"><div></div></div>
     <p class="hint" id="pstat">Insert the stencil sheet first and wait until the printer has pulled it in.</p>
     <div class="row"><button id="testBtn">Test print</button><button id="ejectBtn">Eject paper</button><button id="pngBtn">Save PNG</button></div>
     <details><summary>Printer details</summary>
+      <div class="seg" id="sendMode"></div>
+      <p class="hint">Fast follows the printer's own flow control so it prints in one smooth pass. Use Safe if a print comes out shifted or stops halfway.</p>
       <label class="s">Chunk size<input type="range" id="chunk" min="20" max="244" step="1"><output></output></label>
       <div class="row"><button id="statBtn">Read status</button><button id="copyLog">Copy log</button></div>
       <div id="log"></div>
@@ -208,6 +218,10 @@ let doc = { paper: store.get('paper', 'a4'), mirror: false, dither: store.get('d
 let density = store.get('density', 5);
 let srcSeq = 0;
 const P = () => PAPERS[doc.paper];
+let SAFE = store.get('safe', 8);
+function safeBox() { const pp = P(), pw = Math.min(pp.w, HEAD / MM); return { x0: SAFE, x1: pw - SAFE, y0: TOP + SAFE, y1: pp.h - BOT - SAFE } }
+function bbox(L) { const a = L.rot * Math.PI / 180, w = L.w, h = lh(L), bw = (Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) / 2, bh = (Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) / 2; return { x0: L.cx - bw, x1: L.cx + bw, y0: L.cy - bh, y1: L.cy + bh } }
+function outside() { const b = safeBox(); return layers.filter(L => { const q = bbox(L); return q.x0 < b.x0 - 0.5 || q.x1 > b.x1 + 0.5 || q.y0 < b.y0 - 0.5 || q.y1 > b.y1 + 0.5 }).length }
 const rowsFor = () => Math.floor((P().h - TOP - BOT) * MM);
 
 // ================= image processing =================
@@ -416,20 +430,50 @@ function packJob(bits, W, H, dens) {
 
 // ================= view =================
 const cv = $('#page'), ctx = cv.getContext('2d'), stage = $('#stage');
-let K = 1, dpr = 1;
+let K = 1, dpr = 1, Z = 1, vx = 0, vy = 0, SW = 0, SH = 0;   // K: fit scale (css px per mm), Z: zoom, vx/vy: page origin in css px
 const lh = L => L.w * L.proc.height / L.proc.width;
+const S = () => K * Z;
+function clampView() {
+  const pp = P(), w = pp.w * S(), h = pp.h * S(), m = 40;
+  vx = w + 24 <= SW ? (SW - w) / 2 : clamp(vx, SW - w - m, m);
+  vy = h + 24 <= SH ? (SH - h) / 2 : clamp(vy, SH - h - m, m);
+}
 function layout() {
   if (tool === 'tryon') return tryLayout();
   const r = stage.getBoundingClientRect(), pad = 24, pp = P();
-  K = Math.min((r.width - pad) / pp.w, (r.height - pad) / pp.h);
+  const oldS = S(), cxm = SW ? (SW / 2 - vx) / oldS : pp.w / 2, cym = SH ? (SH / 2 - vy) / oldS : pp.h / 2;
+  SW = r.width; SH = r.height;
+  K = Math.min((SW - pad) / pp.w, (SH - pad) / pp.h);
   dpr = Math.min(3, window.devicePixelRatio || 1);
-  cv.style.width = pp.w * K + 'px'; cv.style.height = pp.h * K + 'px';
-  cv.width = Math.round(pp.w * K * dpr); cv.height = Math.round(pp.h * K * dpr);
+  cv.style.width = SW + 'px'; cv.style.height = SH + 'px';
+  cv.width = Math.round(SW * dpr); cv.height = Math.round(SH * dpr);
+  vx = SW / 2 - cxm * S(); vy = SH / 2 - cym * S(); clampView();
   draw();
 }
+function zoomAt(nz, px, py) {
+  nz = clamp(nz, 1, 10); const mx = (px - vx) / S(), my = (py - vy) / S();
+  Z = nz; vx = px - mx * S(); vy = py - my * S(); clampView(); draw();
+}
+function zoomToSel() {
+  if (!sel) { Z = 1; clampView(); draw(); return }
+  const a = sel.rot * Math.PI / 180, w = sel.w, h = lh(sel);
+  const bw = Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a)), bh = Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a));
+  Z = clamp(Math.min(SW / (bw * K), SH / (bh * K)) * 0.88, 1, 10);
+  vx = SW / 2 - sel.cx * S(); vy = SH / 2 - sel.cy * S(); clampView(); draw();
+}
+$('#zIn').onclick = () => zoomAt(Z * 1.5, SW / 2, SH / 2);
+$('#zOut').onclick = () => zoomAt(Z / 1.5, SW / 2, SH / 2);
+$('#zFit').onclick = () => { Z = 1; clampView(); draw() };
+$('#zSel').onclick = zoomToSel;
+stage.addEventListener('wheel', e => { if (tool === 'tryon') return; e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(Z * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX - r.left, e.clientY - r.top) }, { passive: false });
 let prevCache = null;
 function draw() {
-  const k = K * dpr, W = cv.width, H = cv.height, pp = P();
+  const pp = P(), k = S() * dpr, W = pp.w * k, H = pp.h * k;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#16141c'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.save(); ctx.translate(Math.round(vx * dpr), Math.round(vy * dpr));
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 30 * dpr; ctx.shadowOffsetY = 8 * dpr; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
   if (preview) {
     if (!prevCache) { const r = renderRaster(); const pc = document.createElement('canvas'); pc.width = HEAD; pc.height = r.R;
       const px = pc.getContext('2d'), im = px.createImageData(HEAD, r.R);
@@ -444,6 +488,9 @@ function draw() {
   if (pp.w * MM > HEAD + 2) ctx.fillRect(HEAD / MM * k, 0, W, H);
   ctx.fillStyle = 'rgba(109,77,255,.6)'; ctx.font = `${3 * k}px Archivo,sans-serif`;
   ctx.fillText(doc.mirror && !preview ? 'not printed · page prints mirrored' : 'not printed', 3 * k, TOP * k * 0.65);
+  { const b = safeBox(); ctx.strokeStyle = 'rgba(255,107,91,.85)'; ctx.lineWidth = 1.5 * dpr; ctx.setLineDash([5 * dpr, 4 * dpr]);
+    ctx.strokeRect(b.x0 * k, b.y0 * k, (b.x1 - b.x0) * k, (b.y1 - b.y0) * k); ctx.setLineDash([]) }
+  ctx.restore();
   if (sel && !preview) {
     const L = sel, h = lh(L);
     ctx.save(); ctx.translate(L.cx * k, L.cy * k); ctx.rotate(L.rot * Math.PI / 180);
@@ -451,6 +498,8 @@ function draw() {
     ctx.strokeRect(-L.w * k / 2, -h * k / 2, L.w * k, h * k);
     ctx.restore();
   }
+  ctx.restore();
+  $('#zSel').disabled = !sel;
   $('#empty').style.display = layers.length ? 'none' : 'flex';
   $('#cmp').style.display = sel && !preview ? 'block' : 'none';
 }
@@ -500,8 +549,14 @@ function hit(mx, my) {
 }
 
 // ================= gestures =================
-const ptrs = new Map(); let g0 = null, moved = false;
-const toMM = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / K, (e.clientY - r.top) / K] };
+const ptrs = new Map(), vptr = new Map(); let g0 = null, moved = false, gmode = null, v0 = null, vmoved = false;
+const toMM = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left - vx) / S(), (e.clientY - r.top - vy) / S()] };
+const toPXv = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] };
+function viewStart() {
+  const pts = [...vptr.values()];
+  if (pts.length === 1) v0 = { kind: 1, p: pts[0], vx, vy };
+  else if (pts.length >= 2) { const [a, b] = pts; v0 = { kind: 2, d: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], Z, vx, vy } }
+}
 function gestureStart() {
   if (!sel) return;
   const pts = [...ptrs.values()];
@@ -511,12 +566,23 @@ function gestureStart() {
 stage.addEventListener('pointerdown', e => {
   if (e.target.closest('button')) return;
   if (tool === 'tryon') return tryDown(e);
-  const p = toMM(e); ptrs.set(e.pointerId, p); stage.setPointerCapture(e.pointerId);
-  if (ptrs.size === 1) { const L = hit(p[0], p[1]); if (L) { sel = L; syncPanel(); draw() } else if (e.target === cv) { sel = null; syncPanel(); draw() } }
+  stage.setPointerCapture(e.pointerId);
+  if (!ptrs.size && !vptr.size) { const p = toMM(e), L = preview ? null : hit(p[0], p[1]); gmode = L ? 'layer' : 'view'; if (L && L !== sel) { sel = L; syncPanel(); draw() } vmoved = false }
+  if (gmode === 'view') { vptr.set(e.pointerId, toPXv(e)); viewStart(); return }
+  ptrs.set(e.pointerId, toMM(e));
   gestureStart();
 });
 stage.addEventListener('pointermove', e => {
   if (tool === 'tryon') return tryMove(e);
+  if (vptr.has(e.pointerId)) {
+    const p = toPXv(e); vptr.set(e.pointerId, p); const pts = [...vptr.values()];
+    if (!v0) return;
+    if (v0.kind === 1 && pts.length === 1) { const dx = p[0] - v0.p[0], dy = p[1] - v0.p[1]; if (Math.hypot(dx, dy) > 6) vmoved = true; if (vmoved) { vx = v0.vx + dx; vy = v0.vy + dy; clampView(); draw() } }
+    else if (v0.kind === 2 && pts.length >= 2) { vmoved = true; const [a, b] = pts, d = Math.hypot(b[0] - a[0], b[1] - a[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const mx = (v0.m[0] - v0.vx) / (K * v0.Z), my = (v0.m[1] - v0.vy) / (K * v0.Z);
+      Z = clamp(v0.Z * d / v0.d, 1, 10); vx = m[0] - mx * S(); vy = m[1] - my * S(); clampView(); draw() }
+    return;
+  }
   if (!ptrs.has(e.pointerId) || !sel || !g0 || preview) return;
   ptrs.set(e.pointerId, toMM(e)); moved = true;
   const pts = [...ptrs.values()];
@@ -529,7 +595,9 @@ stage.addEventListener('pointermove', e => {
   }
   invalidate(); showDims(); draw();
 });
-const up = e => { if (tool === 'tryon') return tryUp(e); if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); gestureStart();
+const up = e => { if (tool === 'tryon') return tryUp(e);
+  if (vptr.has(e.pointerId)) { vptr.delete(e.pointerId); viewStart(); if (!vptr.size) { if (!vmoved && sel) { sel = null; syncPanel(); draw() } v0 = null } return }
+  if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); gestureStart();
   if (!ptrs.size) { g0 = null; $('#dims').style.display = 'none'; syncPanel(); if (moved) commit(); moved = false } };
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
 function showDims() { if (!sel) return; const el = $('#dims'); el.style.display = 'block'; el.textContent = `${sel.w.toFixed(0)} × ${lh(sel).toFixed(0)} mm · ${Math.round(sel.rot)}°` }
@@ -582,9 +650,9 @@ $('#rot').oninput = e => { sel.rot = +e.target.value; setOut(e.target); invalida
 $('#rot').onchange = () => commit();
 $('#r90').onclick = () => { sel.rot = ((sel.rot + 90 + 180) % 360) - 180; tx() };
 $('#flip').onclick = () => { sel.flip = !sel.flip; tx() };
-const centerSel = () => { const pp = P(); sel.cx = pp.w / 2; sel.cy = TOP + (pp.h - TOP - BOT) / 2 };
+const centerSel = () => { const b = safeBox(); sel.cx = (b.x0 + b.x1) / 2; sel.cy = (b.y0 + b.y1) / 2 };
 $('#center').onclick = () => { centerSel(); tx() };
-$('#fit').onclick = () => { const pp = P(), a = ar(); sel.rot = 0; sel.w = Math.min(Math.min(pp.w, HEAD / MM) - 10, (pp.h - TOP - BOT - 10) / a); centerSel(); tx() };
+$('#fit').onclick = () => { const b = safeBox(), a = ar(); sel.rot = 0; sel.w = Math.min(b.x1 - b.x0, (b.y1 - b.y0) / a); sel.cx = (b.x0 + b.x1) / 2; sel.cy = (b.y0 + b.y1) / 2; tx() };
 $('#front').onclick = () => { layers = layers.filter(l => l !== sel).concat(sel); tx() };
 $('#dup').onclick = () => { const L = { ...sel, p: { ...sel.p }, crop: { ...sel.crop }, cx: sel.cx + 10, cy: sel.cy + 10 }; layers.push(L); sel = L; tx() };
 $('#del').onclick = () => { layers = layers.filter(l => l !== sel); sel = layers.at(-1) || null; tx(); toast('Deleted · tap undo to bring it back') };
@@ -621,12 +689,14 @@ function openTool(t) {
   $$('#sheet .p').forEach(p => p.classList.toggle('show', p.dataset.p === t));
   if (t === 'add') listSaved();
   const tr = t === 'tryon';
-  cv.style.display = tr ? 'none' : ''; $('#tryc').style.display = tr && TT.photo ? 'block' : 'none';
+  cv.style.display = tr ? 'none' : ''; $('#zoomBar').style.display = tr ? 'none' : ''; $('#tryc').style.display = tr && TT.photo ? 'block' : 'none';
   $('#tryEmpty').style.display = tr && !TT.photo ? 'flex' : 'none';
   if (tr) { $('#empty').style.display = 'none'; $('#cmp').style.display = 'none'; trySync() } else draw();
   setTimeout(layout, 0);
 }
-$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) openTool(b.dataset.t) };
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; if ($('#sheet').classList.contains('min')) setSheet(false); openTool(b.dataset.t) };
+function setSheet(min) { $('#sheet').classList.toggle('min', min); $('#sheetTog').textContent = min ? '▴ Show controls' : '▾ Hide controls'; store.set('sheetMin', min); setTimeout(layout, 0) }
+$('#sheetTog').onclick = () => setSheet(!$('#sheet').classList.contains('min'));
 $('#addBig').onclick = $('#addImg').onclick = () => $('#file').click();
 $('#file').onchange = async e => { for (const f of [...e.target.files]) await addImage(f); e.target.value = '' };
 $('#newBtn').onclick = () => { if (!layers.length) return; layers = []; sel = null; doc.mirror = false; tx(); toast('New page · tap undo to go back') };
@@ -690,8 +760,13 @@ $('#saveBtn').onclick = saveDesign;
 const log = (...a) => { const el = $('#log'); el.textContent += a.join(' ') + '\n'; el.scrollTop = 1e9 };
 const hex = u8 => [...u8].map(b => b.toString(16).padStart(2, '0')).join(' ');
 let dev = null, wch = null, busy = false, maxPkt = 244;
+const CR = { seen: false, tokens: 0, per: 1, sent: 0, waiter: null, echo: 0 };
+let sendMode = store.get('sendMode', 'fast');
 const st = { battery: null, lid: null, paper: null };
 let doneWaiter = null;
+seg('#sendMode', [['fast', 'Fast (smooth)'], ['safe', 'Safe (slow)']], 'sm');
+const smUI = () => $$('#sendMode button').forEach(b => b.classList.toggle('on', b.dataset.sm === sendMode)); smUI();
+$('#sendMode').onclick = e => { const b = e.target.closest('button'); if (b) { sendMode = b.dataset.sm; store.set('sendMode', sendMode); smUI() } };
 const chunkEl = $('#chunk'); chunkEl.value = store.get('chunk', 244); setOut(chunkEl);
 chunkEl.oninput = () => { setOut(chunkEl); store.set('chunk', +chunkEl.value) };
 function connUI() {
@@ -705,7 +780,15 @@ function connUI() {
   if (s.length && !busy) $('#pstat').textContent = s.join(' · ');
 }
 function onNote(e) {
-  const v = new Uint8Array(e.target.value.buffer); log('←', hex(v));
+  const v = new Uint8Array(e.target.value.buffer);
+  if (v[0] === 0x01 && v.length >= 2 && v.length <= 3) {          // printer credit: may accept v[1] more packets
+    CR.seen = true; CR.tokens = Math.max(CR.tokens, 0) + v[1]; CR.echo++;
+    if (CR.waiter && CR.tokens > 0) { const w = CR.waiter; CR.waiter = null; w(true) }
+    if (!busy) log('← credit', hex(v));
+    return;
+  }
+  log('←', hex(v));
+  if (v[0] === 0x1a && v[1] === 0x36 && v.length > 2) { CR.per = v[2] === 1 ? 5 : v[2]; CR.seen = true; log('packets per credit', CR.per) }
   if (v[0] === 0x02 && v.length > 2 && v[1] >= 20) { maxPkt = v[1]; log('printer packet size', maxPkt) }
   for (let i = 0; i + 1 < v.length; i++) if (v[i] === 0x1a) {
     const t = v[i + 1], d = v[i + 2];
@@ -722,7 +805,7 @@ async function connect() {
   if (!navigator.bluetooth) { $('#nobt').style.display = 'block'; return }
   try {
     dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'M08F' }, { namePrefix: 'M08' }, { services: [0xff00] }], optionalServices: SVC });
-    dev.addEventListener('gattserverdisconnected', () => { wch = null; log('disconnected'); connUI() });
+    dev.addEventListener('gattserverdisconnected', () => { wch = null; Object.assign(CR, { seen: false, tokens: 0, per: 1, sent: 0 }); log('disconnected'); connUI() });
     $('#connTxt').textContent = 'Connecting…';
     const srv = await dev.gatt.connect();
     log('connected to', dev.name);
@@ -732,18 +815,30 @@ async function connect() {
     const s = await srv.getPrimaryService(0xff00), cs = await s.getCharacteristics();
     wch = cs.find(c => is(c, 'ff02')) || cs.find(c => c.properties.write || c.properties.writeWithoutResponse);
     for (const c of cs) if (c.properties.notify && c !== wch) { try { await c.startNotifications(); c.addEventListener('characteristicvaluechanged', onNote) } catch (e) { log('notify fail', c.uuid) } }
-    log('write →', wch.uuid);
+    log('write →', wch.uuid, wch.properties.writeWithoutResponse ? '(fast capable)' : '');
+    await sleep(400); log(CR.seen ? `printer uses credits (start ${CR.tokens})` : 'no credit greeting yet');
     connUI(); await sleep(300); await readStatus();
   } catch (e) { log('connect error:', e.message); if (!(dev && dev.gatt.connected)) wch = null; connUI() }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const waitCredit = ms => new Promise(r => { CR.waiter = r; setTimeout(() => { if (CR.waiter === r) { CR.waiter = null; r(false) } }, ms) });
 async function send(u8, prog) {
   const n = Math.min(+chunkEl.value, maxPkt);
+  let mode = sendMode === 'fast' && CR.seen && wch.properties.writeWithoutResponse ? 'fast' : 'safe';
+  if (mode === 'safe' && !wch.properties.write) mode = 'fast';
+  const t0 = performance.now(); let last = t0, gap = 0, waits = 0, lastUI = 0;
   for (let o = 0; o < u8.length; o += n) {
     const part = u8.subarray(o, o + n);
-    if (wch.properties.write) await wch.writeValueWithResponse(part); else await wch.writeValueWithoutResponse(part);
-    prog && prog(Math.min(1, (o + n) / u8.length));
+    if (mode === 'fast' && CR.seen) {
+      if (++CR.sent >= CR.per) { CR.sent = 0; CR.tokens-- }
+      if (CR.tokens <= 0) { waits++; if (!(await waitCredit(3000))) { log('printer sent no credit for 3 s, continuing in safe mode'); mode = 'safe' } }
+    }
+    if (mode === 'fast') await wch.writeValueWithoutResponse(part); else await wch.writeValueWithResponse(part);
+    const now = performance.now(); gap = Math.max(gap, now - last); last = now;
+    if (prog && (now - lastUI > 120 || o + n >= u8.length)) { lastUI = now; prog(Math.min(1, (o + n) / u8.length)) }
   }
+  if (u8.length > 4000) { const s = (performance.now() - t0) / 1000; log(`sent ${(u8.length / 1024).toFixed(0)} KB in ${s.toFixed(1)} s (${(u8.length / 1024 / s).toFixed(1)} KB/s), mode ${mode}, longest gap ${gap.toFixed(0)} ms, credit waits ${waits}`) }
+  return mode;
 }
 async function readStatus() {
   if (!wch) return;
@@ -773,7 +868,13 @@ async function printBits(bits, R, label) {
 $('#conn').onclick = connect;
 $('#statBtn').onclick = readStatus;
 $('#copyLog').onclick = async () => { try { await navigator.clipboard.writeText($('#log').textContent); toast('Log copied') } catch { toast('Copy failed') } };
-$('#printBtn').onclick = () => { const r = renderRaster(); printBits(r.bits, r.R, 'page') };
+let printArmed = 0;
+$('#printBtn').onclick = () => {
+  const n = outside();
+  if (n && Date.now() - printArmed > 6000) { printArmed = Date.now(); $('#pstat').textContent = `${n === 1 ? 'A design goes' : n + ' designs go'} past the red safety line and may get cut off. Tap Print again to print anyway.`; toast('Past the safety line'); return }
+  printArmed = 0; const r = renderRaster(); printBits(r.bits, r.R, 'page') };
+{ const el = $('#safe'); el.value = SAFE; el.nextElementSibling.textContent = SAFE + ' mm';
+  el.oninput = () => { SAFE = +el.value; store.set('safe', SAFE); el.nextElementSibling.textContent = SAFE + ' mm'; draw() } }
 $('#ejectBtn').onclick = async () => { if (wch) await send(Uint8Array.of(0x1b, 0x40, 0x1b, 0x64, 0x78)) };
 $('#testBtn').onclick = () => {
   const R = rowsFor(), c = document.createElement('canvas'); c.width = HEAD; c.height = R; const x = c.getContext('2d');
@@ -969,8 +1070,9 @@ $('#tSave').onclick = () => {
 
 if (!navigator.bluetooth) $('#nobt').style.display = 'block';
 window.addEventListener('resize', layout);
+if (store.get('sheetMin', false)) setSheet(true);
 syncPanel(); layout(); commit();
-window.__ss = { TT, trySync, loadBody, tryDraw, packJob, renderRaster, get layers() { return layers }, get sel() { return sel }, get hi() { return hi }, get doc() { return doc } };
+window.__ss = { CR, send, get Z() { return Z }, zoomToSel, safeBox, outside, setWch(w) { wch = w }, onNote, TT, trySync, loadBody, tryDraw, packJob, renderRaster, get layers() { return layers }, get sel() { return sel }, get hi() { return hi }, get doc() { return doc } };
 }
 </script>
 </body>
