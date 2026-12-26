@@ -874,6 +874,9 @@ async function connect() {
     log('write →', wch.uuid, wch.properties.writeWithoutResponse ? '(fast capable)' : '');
     await sleep(400); log(CR.seen ? `printer uses credits (start ${CR.tokens})` : 'no credit greeting yet');
     connUI(); await sleep(300); await readStatus();
+    // ask how many packets one credit allows (the printer answers 1a 36 xx); unknown commands are ignored
+    await send(Uint8Array.of(0x1f, 0x11, 0x36)); await sleep(400);
+    log(CR.per > 1 ? `printer allows ${CR.per} packets per credit` : 'printer did not report packets per credit');
   } catch (e) { log('connect error:', e.message); if (!(dev && dev.gatt.connected)) wch = null; connUI() }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
