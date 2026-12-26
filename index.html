@@ -894,7 +894,9 @@ async function send(u8, prog, job) {
     if (mode === 'fast') {
       if (CR.tokens <= 0) {
         JS.waits++; const tw = performance.now();
-        if (!(await waitCredit(2000))) { log(`no credit from printer for 2 s at ${Math.round(o / 1024)} KB, continuing in safe mode`); mode = 'safe' }
+        const lim = o < 16384 ? 10000 : 4000;   // the printer is busy pulling in the sheet at the start
+        if (!(await waitCredit(lim))) { log(`no credit from printer for ${lim / 1000} s at ${Math.round(o / 1024)} KB, continuing in safe mode`); mode = 'safe' }
+        else if (JS.waits <= 3) log(`credit after ${Math.round(performance.now() - tw)} ms at ${Math.round(o / 1024)} KB`)
         JS.waitMs += performance.now() - tw;
       }
       if (mode === 'fast' && ++CR.sent >= CR.per) { CR.sent = 0; CR.tokens-- }
