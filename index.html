@@ -837,10 +837,12 @@ function onNote(e) {
   const v = new Uint8Array(e.target.value.buffer);
   if (v[0] === 0x01 && v.length >= 2 && v.length <= 3) {          // printer credit: may accept v[1] more packets
     CR.seen = true; CR.tokens = Math.max(CR.tokens, 0) + v[1]; CR.echo++;
+    if (busy) { JS.credits++; JS.grants[v[1]] = (JS.grants[v[1]] || 0) + 1 }
     if (CR.waiter && CR.tokens > 0) { const w = CR.waiter; CR.waiter = null; w(true) }
     if (!busy) log('← credit', hex(v));
     return;
   }
+  if (v[0] === 0x1a && v[1] === 0x3e) { if (busy) { if (JS.lvl.length < 4000) JS.lvl.push(hex(v.slice(2))); return } }
   log('←', hex(v));
   if (v[0] === 0x1a && v[1] === 0x36 && v.length > 2) { CR.per = v[2] === 1 ? 5 : v[2]; CR.seen = true; log('packets per credit', CR.per) }
   if (v[0] === 0x02 && v.length > 2 && v[1] >= 20) { maxPkt = v[1]; log('printer packet size', maxPkt) }
@@ -875,23 +877,33 @@ async function connect() {
   } catch (e) { log('connect error:', e.message); if (!(dev && dev.gatt.connected)) wch = null; connUI() }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const JS = { credits: 0, grants: {}, lvl: [], waits: 0, waitMs: 0 };
 const waitCredit = ms => new Promise(r => { CR.waiter = r; setTimeout(() => { if (CR.waiter === r) { CR.waiter = null; r(false) } }, ms) });
-async function send(u8, prog) {
+async function send(u8, prog, job) {
   const n = Math.min(+chunkEl.value, maxPkt);
-  let mode = sendMode === 'fast' && CR.seen && wch.properties.writeWithoutResponse ? 'fast' : 'safe';
+  // short commands always go acknowledged; only print jobs use the printer's credits
+  let mode = job && sendMode === 'fast' && CR.seen && wch.properties.writeWithoutResponse ? 'fast' : 'safe';
   if (mode === 'safe' && !wch.properties.write) mode = 'fast';
-  const t0 = performance.now(); let last = t0, gap = 0, waits = 0, lastUI = 0;
+  if (job) Object.assign(JS, { credits: 0, grants: {}, lvl: [], waits: 0, waitMs: 0 });
+  const t0 = performance.now(); let last = t0, gap = 0, lastUI = 0;
   for (let o = 0; o < u8.length; o += n) {
     const part = u8.subarray(o, o + n);
-    if (mode === 'fast' && CR.seen) {
-      if (++CR.sent >= CR.per) { CR.sent = 0; CR.tokens-- }
-      if (CR.tokens <= 0) { waits++; if (!(await waitCredit(3000))) { log('printer sent no credit for 3 s, continuing in safe mode'); mode = 'safe' } }
+    if (mode === 'fast') {
+      if (CR.tokens <= 0) {
+        JS.waits++; const tw = performance.now();
+        if (!(await waitCredit(2000))) { log(`no credit from printer for 2 s at ${Math.round(o / 1024)} KB, continuing in safe mode`); mode = 'safe' }
+        JS.waitMs += performance.now() - tw;
+      }
+      if (mode === 'fast' && ++CR.sent >= CR.per) { CR.sent = 0; CR.tokens-- }
     }
     if (mode === 'fast') await wch.writeValueWithoutResponse(part); else await wch.writeValueWithResponse(part);
     const now = performance.now(); gap = Math.max(gap, now - last); last = now;
     if (prog && (now - lastUI > 120 || o + n >= u8.length)) { lastUI = now; prog(Math.min(1, (o + n) / u8.length)) }
   }
-  if (u8.length > 4000) { const s = (performance.now() - t0) / 1000; log(`sent ${(u8.length / 1024).toFixed(0)} KB in ${s.toFixed(1)} s (${(u8.length / 1024 / s).toFixed(1)} KB/s), mode ${mode}, longest gap ${gap.toFixed(0)} ms, credit waits ${waits}`) }
+  if (job) { const s = (performance.now() - t0) / 1000;
+    log(`sent ${(u8.length / 1024).toFixed(0)} KB in ${s.toFixed(1)} s (${(u8.length / 1024 / s).toFixed(1)} KB/s), ended in ${mode} mode, longest gap ${gap.toFixed(0)} ms`);
+    log(`credits during job: ${JS.credits} messages, sizes ${JSON.stringify(JS.grants)}, waits ${JS.waits} (${(JS.waitMs / 1000).toFixed(1)} s), per-credit ${CR.per}`);
+    if (JS.lvl.length) log(`1a 3e values: ${JS.lvl.length} msgs, first ${JS.lvl.slice(0, 6).join(' | ')}, last ${JS.lvl.slice(-4).join(' | ')}`) }
   return mode;
 }
 async function readStatus() {
@@ -915,7 +927,8 @@ async function printBits(bits, R, label) {
     log(`job ${label}: ${rows} rows, ${job.length} bytes`);
     ps.textContent = `Printing… keep the phone near the printer (${Math.round(job.length / 1024)} KB)`;
     const t0 = performance.now();
-    await send(job, f => { bar.style.width = (f * 100).toFixed(1) + '%' });
+    CR.tokens = Math.max(CR.tokens, 1); CR.sent = 0;
+    await send(job, f => { bar.style.width = (f * 100).toFixed(1) + '%' }, true);
     await Promise.race([new Promise(r => doneWaiter = r), sleep(8000)]);
     ps.textContent = `Done in ${((performance.now() - t0) / 1000).toFixed(0)} s. Peel the stencil gently.`; ok = true;
   } catch (e) { ps.textContent = e.message; log('print error:', e.message) }
