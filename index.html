@@ -132,6 +132,8 @@ nav button.on{color:var(--acc2);background:none}
     <label class="s">Rotate<input type="range" id="rot" min="-180" max="180" step="1"><output></output></label>
     <div class="row"><button id="r90">Turn 90°</button><button id="flip">Mirror</button><button id="center">Center</button></div>
     <div class="row"><button id="fit">Fit page</button><button id="front">To front</button><button id="dup">Duplicate</button><button id="del" class="danger">Delete</button></div>
+    <div class="row"><button id="mul">See-through white</button></div>
+    <p class="hint" id="mulHint">White parts are see-through, so overlapping designs only add their lines.</p>
     <p class="hint">Drag to move. Pinch with two fingers to resize and turn.</p>
   </div>
   <div class="p" data-p="crop">
@@ -371,6 +373,7 @@ function compose(ctx, k, y0, W, H, mir, orig) {
     ctx.rotate(L.rot * Math.PI / 180);
     ctx.scale(L.flip ? -1 : 1, 1);
     const w = L.w * k, h = lh(L) * k;
+    ctx.globalCompositeOperation = L.mul === false ? 'source-over' : 'multiply';
     ctx.drawImage(im, -w / 2, -h / 2, w, h);
     ctx.restore();
   }
@@ -507,8 +510,8 @@ function invalidate() { prevCache = null }
 
 // ================= history (undo / redo) =================
 let hist = [], hi = -1;
-const snap = () => ({ sel: layers.indexOf(sel), doc: { ...doc }, L: layers.map(L => ({ src: L.src, p: { ...L.p }, crop: { ...L.crop }, cx: L.cx, cy: L.cy, w: L.w, rot: L.rot, flip: L.flip })) });
-const sig = s => JSON.stringify([s.sel, s.doc, s.L.map(l => [l.src._id, l.p, l.crop, +l.cx.toFixed(2), +l.cy.toFixed(2), +l.w.toFixed(2), +l.rot.toFixed(1), l.flip])]);
+const snap = () => ({ sel: layers.indexOf(sel), doc: { ...doc }, L: layers.map(L => ({ src: L.src, p: { ...L.p }, crop: { ...L.crop }, cx: L.cx, cy: L.cy, w: L.w, rot: L.rot, flip: L.flip, mul: L.mul })) });
+const sig = s => JSON.stringify([s.sel, s.doc, s.L.map(l => [l.src._id, l.p, l.crop, +l.cx.toFixed(2), +l.cy.toFixed(2), +l.w.toFixed(2), +l.rot.toFixed(1), l.flip, l.mul])]);
 function commit() {
   const s = snap(), g = sig(s);
   if (hi >= 0 && hist[hi].g === g) return;
@@ -628,6 +631,8 @@ function syncPanel() {
   for (const s of sliders) { const el = $('#' + s); el.value = L.p[s]; setOut(el); el.closest('label').style.display = USES[L.p.mode].includes(s) ? '' : 'none' }
   $('#dithWrap').style.display = USES[L.p.mode].includes('shade') ? '' : 'none';
   $('#darks').closest('label').firstChild.textContent = L.p.mode === 'ink' ? 'Darkness cut' : 'Black fill';
+  { const m = L.mul !== false; $('#mul').classList.toggle('on', m); $('#mul').textContent = m ? 'See-through white: on' : 'See-through white: off';
+    $('#mulHint').textContent = m ? 'White parts are see-through, so overlapping designs only add their lines.' : 'White background is solid and covers designs underneath.' }
   $('#clean').classList.toggle('on', L.p.clean); $('#flat').classList.toggle('on', L.p.flat);
   $('#wmm').value = Math.round(L.w); $('#hmm').value = Math.round(lh(L));
   $('#rot').value = Math.round(L.rot); setOut($('#rot'));
@@ -651,6 +656,7 @@ $('#rot').oninput = e => { sel.rot = +e.target.value; setOut(e.target); invalida
 $('#rot').onchange = () => commit();
 $('#r90').onclick = () => { sel.rot = ((sel.rot + 90 + 180) % 360) - 180; tx() };
 $('#flip').onclick = () => { sel.flip = !sel.flip; tx() };
+$('#mul').onclick = () => { sel.mul = sel.mul === false; tx() };
 const centerSel = () => { const b = safeBox(); sel.cx = (b.x0 + b.x1) / 2; sel.cy = (b.y0 + b.y1) / 2 };
 $('#center').onclick = () => { centerSel(); tx() };
 $('#fit').onclick = () => { const b = safeBox(), a = ar(); sel.rot = 0; sel.w = Math.min(b.x1 - b.x0, (b.y1 - b.y0) / a); sel.cx = (b.x0 + b.x1) / 2; sel.cy = (b.y0 + b.y1) / 2; tx() };
@@ -719,7 +725,7 @@ async function buildRecord(id, name) {
   compose(th.getContext('2d'), 210 / pp.w, 0, th.width, th.height, false);
   return { id, name, date: Date.now(), doc: { ...doc }, thumb: await toBlob(th, 'image/jpeg', 0.8), cur: curId,
     srcs: [...srcs].map(([sid, blob]) => ({ id: sid, blob })),
-    layers: layers.map(L => ({ src: L.src._id, p: L.p, crop: L.crop, cx: L.cx, cy: L.cy, w: L.w, rot: L.rot, flip: L.flip })) };
+    layers: layers.map(L => ({ src: L.src._id, p: L.p, crop: L.crop, cx: L.cx, cy: L.cy, w: L.w, rot: L.rot, flip: L.flip, mul: L.mul })) };
 }
 async function saveDesign() {
   if (!layers.length) { toast('Add a design first'); return }
