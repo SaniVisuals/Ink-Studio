@@ -234,7 +234,7 @@ let density = store.get('density', 5);
 let anti = store.get('anti', 2);              // 1 weak, 2 strong, 3 off (printer setting, sent before each print)
 let srcSeq = 0;
 const P = () => PAPERS[doc.paper];
-let SAFE = store.get('safe', 8);
+let SAFE = store.get('safeMm', 10);
 function safeBox() { const pp = P(), pw = Math.min(pp.w, HEAD / MM); return { x0: SAFE, x1: pw - SAFE, y0: TOP + SAFE, y1: pp.h - BOT - SAFE } }
 function bbox(L) { const a = L.rot * Math.PI / 180, w = L.w, h = lh(L), bw = (Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) / 2, bh = (Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) / 2; return { x0: L.cx - bw, x1: L.cx + bw, y0: L.cy - bh, y1: L.cy + bh } }
 function outside() { const b = safeBox(); return layers.filter(L => { const q = bbox(L); return q.x0 < b.x0 - 0.5 || q.x1 > b.x1 + 0.5 || q.y0 < b.y0 - 0.5 || q.y1 > b.y1 + 0.5 }).length }
@@ -962,7 +962,7 @@ async function printCopies() {
   if (n > 1) ps.textContent = `All ${n} copies printed.`;
 }
 { const el = $('#safe'); el.value = SAFE; el.nextElementSibling.textContent = SAFE + ' mm';
-  el.oninput = () => { SAFE = +el.value; store.set('safe', SAFE); el.nextElementSibling.textContent = SAFE + ' mm'; draw() } }
+  el.oninput = () => { SAFE = +el.value; store.set('safeMm', SAFE); el.nextElementSibling.textContent = SAFE + ' mm'; draw() } }
 $('#ejectBtn').onclick = async () => { if (wch) await send(Uint8Array.of(0x1b, 0x40, 0x1b, 0x64, 0x78)) };
 $('#testBtn').onclick = () => {
   const R = rowsFor(), c = document.createElement('canvas'); c.width = HEAD; c.height = R; const x = c.getContext('2d');
