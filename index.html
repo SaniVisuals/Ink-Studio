@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ink Studio</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#16141c">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#16141c;--panel:#211e29;--line:#34303f;--ink:#f3f1f7;--mute:#a49fb2;--acc:#6d4dff;--acc2:#b9a8ff;--warn:#ff6b5b;--ok:#4cd68a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Archivo,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;user-select:none}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 14px;cursor:pointer}
+button:active{transform:scale(.97)}
+button.pri{background:var(--acc);border-color:var(--acc);font-weight:700}
+button.on{background:var(--acc);border-color:var(--acc)}
+button.danger{border-color:var(--warn);color:#ffd2cc}
+button:disabled{opacity:.4}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}
+header h1{font-size:18px;font-stretch:115%;font-weight:800;margin:0;flex:1;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header h1 span{color:var(--acc2)}
+header .ic{width:44px;padding:0;display:flex;align-items:center;justify-content:center}
+header .ic svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2}
+#conn{display:flex;align-items:center;gap:8px;border-radius:999px;font-size:14px;max-width:46vw}
+#conn span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#conn i{width:9px;height:9px;border-radius:50%;background:var(--warn);display:block;flex:none}
+#conn.ok i{background:var(--ok)}
+#nobt{display:none;background:#3a1f22;color:#ffd2cc;padding:8px 14px;font-size:13px}
+</style>
+<header>
+  <h1>Ink <span>Studio</span></h1>
+  <button class="ic" id="undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
+  <button class="ic" id="redo" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button>
+  <button id="conn"><i></i><span id="connTxt">Connect</span></button>
+</header>
+<div id="nobt">Bluetooth printing needs Chrome on Android (or Chrome/Edge on a computer), opened from https or localhost.</div>
+
+<style>
+#stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center;padding:12px;touch-action:none;overflow:hidden}
+#page{background:#fff;box-shadow:0 10px 40px #0008;border-radius:2px;touch-action:none;display:block}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+#empty button{pointer-events:auto;font-size:17px;padding:0 22px;min-height:54px}
+#dims,#toast{position:absolute;left:50%;transform:translateX(-50%);background:#000c;padding:5px 12px;border-radius:8px;font-size:13px;pointer-events:none;display:none;font-variant-numeric:tabular-nums}
+#dims{bottom:16px}#toast{top:14px}
+#tryc{display:none;touch-action:none;border-radius:6px;box-shadow:0 10px 40px #0008}
+#tryEmpty{position:absolute;inset:0;display:none;flex-direction:column;gap:10px;align-items:center;justify-content:center;padding:20px;text-align:center;color:var(--mute)}
+#tryEmpty button{min-height:54px;font-size:16px;min-width:220px;color:var(--ink)}
+#cmp{position:absolute;right:16px;bottom:16px;border-radius:999px;font-size:13px;display:none;touch-action:none}
+</style>
+<div id="stage">
+  <canvas id="page"></canvas>
+  <canvas id="tryc"></canvas>
+  <div id="tryEmpty"><button class="pri" id="tryCam">Take a body photo</button><button id="tryImp">Choose a photo</button><span>Photo of the arm, leg or back where the tattoo will go.</span></div>
+  <div id="empty"><button class="pri" id="addBig">+ Add a design</button></div>
+  <div id="dims"></div><div id="toast"></div>
+  <button id="cmp">Hold: original</button>
+</div>
+
+<style>
+#sheet{background:var(--panel);border-top:1px solid var(--line);padding:12px 14px 6px;max-height:44vh;overflow-y:auto}
+#sheet .p{display:none}
+#sheet .p.show{display:block}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.row>button{flex:1}
+.seg{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px}
+.seg button{flex:none;font-size:14px}
+h3{font-size:13px;font-weight:600;color:var(--mute);margin:6px 0 8px}
+label.s{display:grid;grid-template-columns:7.5em 1fr 3em;gap:8px;align-items:center;margin-bottom:8px;font-size:14px;color:var(--mute)}
+label.s output{color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+input[type=number],input[type=text]{width:5.5em;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:16px}
+input[type=text]{width:auto;flex:1}
+.hint{color:var(--mute);font-size:13px;margin:2px 0 10px}
+#bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:4px 0 8px}
+#bar div{height:100%;width:0;background:var(--acc)}
+#log{font:12px/1.4 ui-monospace,monospace;color:var(--mute);white-space:pre-wrap;max-height:160px;overflow:auto;background:var(--bg);padding:8px;border-radius:8px;user-select:text}
+details summary{color:var(--mute);font-size:14px;padding:8px 0;cursor:pointer}
+#saved{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+#saved .d{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:6px;display:flex;flex-direction:column;gap:4px}
+#saved img{width:100%;aspect-ratio:210/297;object-fit:contain;background:#fff;border-radius:4px}
+#saved .n{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#saved .t{font-size:11px;color:var(--mute)}
+#saved .d div{display:flex;gap:4px}
+#saved .d button{min-height:34px;padding:0 6px;font-size:12px;flex:1;border-radius:8px}
+nav{display:grid;grid-template-columns:repeat(6,1fr);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;border-radius:0;background:none;font-size:13px;min-height:56px;color:var(--mute);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0}
+nav button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8}
+nav button.on{color:var(--acc2);background:none}
+</style>
+<div id="sheet">
+  <div class="p" data-p="add">
+    <div class="row"><button class="pri" id="addImg">+ Add image</button><button id="saveBtn">Save design</button></div>
+    <div class="row"><button id="newBtn">New page</button></div>
+    <h3>Saved designs (stored on this phone)</h3>
+    <div id="saved"></div>
+    <p class="hint" id="savedHint"></p>
+  </div>
+  <div class="p show" data-p="stencil">
+    <div class="seg" id="modes"></div>
+    <label class="s">Detail<input type="range" id="detail" min="0.5" max="4" step="0.1"><output></output></label>
+    <label class="s">Line strength<input type="range" id="thr" min="1" max="30" step="0.5"><output></output></label>
+    <label class="s">Black fill<input type="range" id="darks" min="0" max="250" step="1"><output></output></label>
+    <label class="s">Line width<input type="range" id="thick" min="0" max="3" step="1"><output></output></label>
+    <label class="s">Smooth lines<input type="range" id="smooth" min="0" max="3" step="1"><output></output></label>
+    <label class="s">Shading<input type="range" id="shade" min="0" max="100" step="1"><output></output></label>
+    <div id="dithWrap"><h3>Shading style (whole page)</h3><div class="seg" id="dith"></div></div>
+    <label class="s">Brightness<input type="range" id="bright" min="-100" max="100" step="1"><output></output></label>
+    <label class="s">Contrast<input type="range" id="contrast" min="0.3" max="3" step="0.05"><output></output></label>
+    <div class="row"><button id="flat">Even out lighting</button><button id="clean">Remove specks</button></div>
+    <div class="row"><button id="reset">Reset filters</button></div>
+    <p class="hint">"Even out lighting" helps with photos of sketches taken on paper. Hold "original" on the page to compare.</p>
+  </div>
+  <div class="p" data-p="size">
+    <div class="row">W <input type="number" id="wmm" step="1" min="5" max="400"> mm &nbsp; H <input type="number" id="hmm" step="1" min="5" max="400"> mm</div>
+    <label class="s">Rotate<input type="range" id="rot" min="-180" max="180" step="1"><output></output></label>
+    <div class="row"><button id="r90">Turn 90°</button><button id="flip">Mirror</button><button id="center">Center</button></div>
+    <div class="row"><button id="fit">Fit page</button><button id="front">To front</button><button id="dup">Duplicate</button><button id="del" class="danger">Delete</button></div>
+    <p class="hint">Drag to move. Pinch with two fingers to resize and turn.</p>
+  </div>
+  <div class="p" data-p="crop">
+    <div class="seg" id="cropPre"></div>
+    <label class="s">Left<input type="range" id="cl" min="0" max="90" step="1"><output></output></label>
+    <label class="s">Right<input type="range" id="cr" min="0" max="90" step="1"><output></output></label>
+    <label class="s">Top<input type="range" id="ct" min="0" max="90" step="1"><output></output></label>
+    <label class="s">Bottom<input type="range" id="cb" min="0" max="90" step="1"><output></output></label>
+  </div>
+  <div class="p" data-p="tryon">
+    <div class="seg" id="tryTool"></div>
+    <label class="s" id="brushRow">Brush size<input type="range" id="tBrush" min="10" max="150" step="1"><output></output></label>
+    <div class="seg" id="trySrc"></div>
+    <label class="s">Opacity<input type="range" id="tOpa" min="20" max="100" step="1"><output></output></label>
+    <label class="s">Healed look<input type="range" id="tFade" min="0" max="60" step="1"><output></output></label>
+    <label class="s">Wrap<input type="range" id="tWrap" min="0" max="100" step="1"><output></output></label>
+    <div class="row"><button id="tSkin">Only on skin</button><button id="tEraseReset">Clear erasing</button></div>
+    <div class="row"><button id="tPhoto">Change photo</button><button class="pri" id="tSave">Save image</button></div>
+    <p class="hint" id="tHint">Uses the selected design. Drag to move, pinch to resize and turn.</p>
+  </div>
+  <div class="p" data-p="print">
+    <div class="seg" id="dens"></div>
+    <div class="seg" id="paper"></div>
+    <div class="row"><button id="mirrorPage">Mirror whole page</button><button id="prevBtn">Print preview</button></div>
+    <div class="row"><button class="pri" id="printBtn">Print stencil</button></div>
+    <div id="bar"><div></div></div>
+    <p class="hint" id="pstat">Insert the stencil sheet first and wait until the printer has pulled it in.</p>
+    <div class="row"><button id="testBtn">Test print</button><button id="ejectBtn">Eject paper</button><button id="pngBtn">Save PNG</button></div>
+    <details><summary>Printer details</summary>
+      <label class="s">Chunk size<input type="range" id="chunk" min="20" max="244" step="1"><output></output></label>
+      <div class="row"><button id="statBtn">Read status</button><button id="copyLog">Copy log</button></div>
+      <div id="log"></div>
+    </details>
+  </div>
+</div>
+
+<nav id="tabs">
+  <button data-t="add"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 8v8M8 12h8"/></svg>Designs</button>
+  <button data-t="stencil" class="on"><svg viewBox="0 0 24 24"><path d="M4 20c4-1 6-4 8-8s5-7 8-8M6 14c2 0 3 1 3 3"/></svg>Stencil</button>
+  <button data-t="size"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M4 4l7 7M20 20l-7-7"/></svg>Size</button>
+  <button data-t="crop"><svg viewBox="0 0 24 24"><path d="M6 2v16h16M2 6h16v16"/></svg>Crop</button>
+  <button data-t="tryon"><svg viewBox="0 0 24 24"><path d="M9 3c-1 4-1 8 0 12s0 6-1 6M15 3c1 4 1 8 0 12s0 6 1 6"/><path d="M11 9l2 1-1 2 2 1"/></svg>Try on</button>
+  <button data-t="print"><svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4v-8h16v8h-2M7 14h10v7H7z"/></svg>Print</button>
+</nav>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<input type="file" id="bodyCam" accept="image/*" capture="environment" hidden>
+<input type="file" id="bodyImp" accept="image/*" hidden>
+
+<script>
+{
+// ================= constants =================
+const DPI = 203, MM = DPI / 25.4;
+const TOP = 10, BOT = 5;                  // unprintable mm at sheet start / end
+const HEAD = 1680;                        // print head width in dots (A4 M08F family)
+const WORK = 1600;                        // max processing size per image
+const PAPERS = { a4: { name: 'A4', w: 210, h: 297 }, letter: { name: 'Letter', w: 216, h: 279 } };
+
+const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const store = { get(k, d) { try { const v = localStorage.getItem('ss_' + k); return v == null ? d : JSON.parse(v) } catch { return d } },
+  set(k, v) { try { localStorage.setItem('ss_' + k, JSON.stringify(v)) } catch {} } };
+const toast = (t, ms = 1600) => { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', ms) };
+
+const MODES = [
+  { id: 'ink', name: 'Clean ink', p: { detail: 1, thr: 8, darks: 128, thick: 0, smooth: 1, shade: 0 } },
+  { id: 'outline', name: 'Outline', p: { detail: 1.4, thr: 6, darks: 0, thick: 1, smooth: 1, shade: 0 } },
+  { id: 'outfill', name: 'Outline + blacks', p: { detail: 1.4, thr: 6, darks: 60, thick: 1, smooth: 1, shade: 0 } },
+  { id: 'shade', name: 'Outline + shading', p: { detail: 1.4, thr: 6, darks: 0, thick: 1, smooth: 1, shade: 45 } },
+  { id: 'tone', name: 'Shading only', p: { detail: 1, thr: 8, darks: 0, thick: 0, smooth: 0, shade: 100 } },
+];
+const DEF = { mode: 'ink', bright: 0, contrast: 1, clean: true, flat: false, ...MODES[0].p };
+const USES = { ink: ['darks', 'thick', 'smooth', 'bright', 'contrast'], outline: ['detail', 'thr', 'thick', 'smooth', 'bright', 'contrast'],
+  outfill: ['detail', 'thr', 'darks', 'thick', 'smooth', 'bright', 'contrast'], shade: ['detail', 'thr', 'thick', 'smooth', 'shade', 'bright', 'contrast'],
+  tone: ['shade', 'bright', 'contrast'] };
+const DITH = [['dots', 'Fine dots'], ['halftone', 'Halftone'], ['lines', 'Hatch lines'], ['cross', 'Cross-hatch']];
+const CROPS = [['trim', 'Auto trim'], ['free', 'Undo crop'], [1, '1:1'], [3 / 4, '3:4'], [4 / 3, '4:3'], [2 / 3, '2:3']];
+
+// ================= state =================
+let layers = [], sel = null, tool = 'stencil', preview = false, showOrig = false;
+let doc = { paper: store.get('paper', 'a4'), mirror: false, dither: store.get('dither', 'dots') };
+let density = store.get('density', 5);
+let srcSeq = 0;
+const P = () => PAPERS[doc.paper];
+const rowsFor = () => Math.floor((P().h - TOP - BOT) * MM);
+
+// ================= image processing =================
+const tmpA = document.createElement('canvas'), tmpB = document.createElement('canvas');
+function blurGray(g, w, h, s) {
+  if (s <= 0) return g.slice();
+  tmpA.width = tmpB.width = w; tmpA.height = tmpB.height = h;
+  const a = tmpA.getContext('2d', { willReadFrequently: true }), b = tmpB.getContext('2d', { willReadFrequently: true });
+  const id = a.createImageData(w, h), d = id.data;
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) { d[j] = d[j + 1] = d[j + 2] = g[i]; d[j + 3] = 255 }
+  a.putImageData(id, 0, 0);
+  b.filter = 'none'; b.drawImage(tmpA, 0, 0);       // edge pixels as background (avoids dark halo)
+  b.filter = `blur(${s}px)`; b.drawImage(tmpA, 0, 0); b.filter = 'none';
+  const o = b.getImageData(0, 0, w, h).data, r = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < r.length; i++, j += 4) r[i] = o[j];
+  return r;
+}
+function dilateBlack(m, w, h, n) {
+  for (let k = 0; k < n; k++) {
+    const o = m.slice();
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      if (!m[i] && (m[i - 1] | m[i + 1] | m[i - w] | m[i + w])) o[i] = 1;
+    }
+    m = o;
+  }
+  return m;
+}
+function despeck(m, w, h, minArea) {             // drop black blobs smaller than minArea pixels, fill tiny holes
+  const lab = new Int32Array(w * h), stack = [];
+  const out = m.slice();
+  for (const target of [1, 0]) {
+    lab.fill(0); let id = 0;
+    for (let s = 0; s < m.length; s++) {
+      if (m[s] !== target || lab[s]) continue;
+      id++; const px = []; stack.push(s); lab[s] = id; let edge = false, n = 0;
+      while (stack.length) {
+        const i = stack.pop(); if (++n <= minArea + 1) px.push(i);
+        const x = i % w, y = (i / w) | 0;
+        if (!x || !y || x === w - 1 || y === h - 1) edge = true;
+        for (const j of [i - 1, i + 1, i - w, i + w]) {
+          if (j < 0 || j >= m.length || lab[j] || m[j] !== target) continue;
+          if ((j === i - 1 && x === 0) || (j === i + 1 && x === w - 1)) continue;
+          lab[j] = id; stack.push(j);
+        }
+      }
+      if (n <= minArea && !(target === 0 && edge)) for (const i of px) out[i] = 1 - target;
+    }
+  }
+  return out;
+}
+function smoothMask(m, w, h, s) {
+  const g = new Float32Array(m.length);
+  for (let i = 0; i < m.length; i++) g[i] = m[i] ? 0 : 255;
+  const b = blurGray(g, w, h, s);
+  const o = new Uint8Array(m.length);
+  for (let i = 0; i < m.length; i++) o[i] = b[i] < 128 ? 1 : 0;
+  return o;
+}
+// paper brightness map: shrink 8x, max-filter (erases ink up to ~16% of image size), blur, scale back up
+function paperBg(g, w, h) {
+  const f = 8, sw = Math.max(2, Math.ceil(w / f)), sh = Math.max(2, Math.ceil(h / f)), s = new Float32Array(sw * sh);
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+    let m = 0; for (let yy = y * f; yy < Math.min(h, y * f + f); yy++) for (let xx = x * f; xx < Math.min(w, x * f + f); xx++) { const v = g[yy * w + xx]; if (v > m) m = v }
+    s[y * sw + x] = m;
+  }
+  const r = Math.ceil(0.08 * Math.max(sw, sh)), t = new Float32Array(s.length), u = new Float32Array(s.length);
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { let m = 0; for (let k = Math.max(0, x - r); k <= Math.min(sw - 1, x + r); k++) m = Math.max(m, s[y * sw + k]); t[y * sw + x] = m }
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { let m = 0; for (let k = Math.max(0, y - r); k <= Math.min(sh - 1, y + r); k++) m = Math.max(m, t[k * sw + x]); u[y * sw + x] = m }
+  const b = blurGray(u, sw, sh, r * 0.7);
+  const c1 = document.createElement('canvas'); c1.width = sw; c1.height = sh;
+  const x1 = c1.getContext('2d'), id = x1.createImageData(sw, sh);
+  for (let i = 0, j = 0; i < b.length; i++, j += 4) { id.data[j] = id.data[j + 1] = id.data[j + 2] = b[i]; id.data[j + 3] = 255 }
+  x1.putImageData(id, 0, 0);
+  const c2 = document.createElement('canvas'); c2.width = w; c2.height = h;
+  const x2 = c2.getContext('2d', { willReadFrequently: true }); x2.imageSmoothingEnabled = true; x2.drawImage(c1, 0, 0, w, h);
+  const o = x2.getImageData(0, 0, w, h).data, out = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < out.length; i++, j += 4) out[i] = o[j];
+  return out;
+}
+function cropRect(L) {
+  const s = L.src, c = L.crop;
+  const sx = Math.round(s.width * c.l / 100), sy = Math.round(s.height * c.t / 100);
+  return [sx, sy, Math.max(8, Math.round(s.width * (1 - (c.l + c.r) / 100))), Math.max(8, Math.round(s.height * (1 - (c.t + c.b) / 100)))];
+}
+function process(L) {
+  const key = JSON.stringify([L.p, L.crop]);
+  L.src._cache ||= new Map();
+  const hitC = L.src._cache.get(key);
+  if (hitC) { L.proc = hitC.proc; L.orig = hitC.orig; return }
+  const p = L.p, [sx, sy, w, h] = cropRect(L);
+  const orig = document.createElement('canvas'); orig.width = w; orig.height = h;
+  const ox = orig.getContext('2d'); ox.fillStyle = '#fff'; ox.fillRect(0, 0, w, h); ox.drawImage(L.src, sx, sy, w, h, 0, 0, w, h);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const x = cv.getContext('2d', { willReadFrequently: true });
+  x.drawImage(orig, 0, 0);
+  const id = x.getImageData(0, 0, w, h), d = id.data, N = w * h;
+  let g = new Float32Array(N);
+  for (let i = 0, j = 0; i < N; i++, j += 4) g[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+  const scale = Math.max(w, h) / 1000;
+  if (p.flat) {                                    // divide by estimated paper colour: removes shadows / uneven light
+    const bg = paperBg(g, w, h);
+    for (let i = 0; i < N; i++) g[i] = clamp((g[i] / Math.max(bg[i], 1) - 0.3) / 0.62, 0, 1) * 255;
+  }
+  for (let i = 0; i < N; i++) g[i] = clamp((g[i] - 128) * p.contrast + 128 + p.bright, 0, 255);
+  let m = new Uint8Array(N);
+  if (p.mode === 'ink') {
+    for (let i = 0; i < N; i++) m[i] = g[i] < p.darks ? 1 : 0;
+  } else if (p.mode !== 'tone') {
+    const s1 = p.detail * scale, g1 = blurGray(g, w, h, s1 * 0.6), g2 = blurGray(g, w, h, s1 * 1.6);
+    for (let i = 0; i < N; i++) m[i] = (g1[i] - g2[i] < -p.thr) || (g1[i] < p.darks) ? 1 : 0;
+  }
+  if (p.mode !== 'tone') {
+    if (p.clean) m = despeck(m, w, h, Math.round(6 * scale * scale + 3));
+    if (p.thick) m = dilateBlack(m, w, h, Math.round(p.thick * Math.max(1, scale * 0.8)));
+    if (p.smooth) m = smoothMask(m, w, h, p.smooth * 0.7 * Math.max(1, scale * 0.7));
+  }
+  const shade = p.mode === 'shade' || p.mode === 'tone' ? p.shade / 100 : 0;
+  for (let i = 0, j = 0; i < N; i++, j += 4) {
+    let v = 255;
+    if (shade) v = 255 - (255 - g[i]) * shade;
+    if (m[i]) v = 0;
+    d[j] = d[j + 1] = d[j + 2] = v; d[j + 3] = 255;
+  }
+  x.putImageData(id, 0, 0);
+  L.proc = cv; L.orig = orig;
+  L.src._cache.set(key, { proc: cv, orig });
+  if (L.src._cache.size > 12) L.src._cache.delete(L.src._cache.keys().next().value);
+}
+let procTimer;
+function reprocess(L, now) {
+  clearTimeout(procTimer);
+  const run = () => { process(L); invalidate(); draw() };
+  now ? run() : procTimer = setTimeout(run, 90);
+}
+
+// ================= compose & raster =================
+function compose(ctx, k, y0, W, H, mir, orig) {
+  ctx.save();
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  if (mir) { ctx.translate(W, 0); ctx.scale(-1, 1) }
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  for (const L of layers) {
+    const im = orig ? L.orig : L.proc; if (!im) continue;
+    ctx.save();
+    ctx.translate(L.cx * k, (L.cy - y0) * k);
+    ctx.rotate(L.rot * Math.PI / 180);
+    ctx.scale(L.flip ? -1 : 1, 1);
+    const w = L.w * k, h = lh(L) * k;
+    ctx.drawImage(im, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+const BAYER = (() => { const b = [[0, 32, 8, 40, 2, 34, 10, 42], [48, 16, 56, 24, 50, 18, 58, 26], [12, 44, 4, 36, 14, 46, 6, 38], [60, 28, 52, 20, 62, 30, 54, 22],
+  [3, 35, 11, 43, 1, 33, 9, 41], [51, 19, 59, 27, 49, 17, 57, 25], [15, 47, 7, 39, 13, 45, 5, 37], [63, 31, 55, 23, 61, 29, 53, 21]]; return b.flat().map(v => (v + .5) * 4) })();
+function binarize(data, W, H, mode) {
+  const g = new Float32Array(W * H), bits = new Uint8Array(W * H);
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = data[j];
+  const P = 7;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x, v = g[i];
+    if (v < 50) { bits[i] = 1; continue }
+    if (v > 225) continue;
+    if (mode === 'halftone') { bits[i] = v < BAYER[(y & 7) * 8 + (x & 7)] ? 1 : 0; continue }
+    if (mode === 'lines' || mode === 'cross') {
+      const dk = (225 - v) / 175;                    // 0 light .. 1 dark
+      let b = ((x + y) % P) < dk * P * (mode === 'cross' ? 0.6 : 0.85);
+      if (mode === 'cross' && dk > 0.4) b ||= ((x - y + 70000) % P) < (dk - 0.4) * P;
+      bits[i] = b ? 1 : 0; continue;
+    }
+    const b = v < 128 ? 1 : 0, e = v - (b ? 0 : 255);
+    bits[i] = b;
+    if (x + 1 < W) g[i + 1] += e * 7 / 16;
+    if (y + 1 < H) { if (x) g[i + W - 1] += e * 3 / 16; g[i + W] += e * 5 / 16; if (x + 1 < W) g[i + W + 1] += e / 16 }
+  }
+  return bits;
+}
+function renderRaster() {
+  const R = rowsFor();
+  const c = document.createElement('canvas'); c.width = HEAD; c.height = R;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  compose(x, MM, TOP, HEAD, R, doc.mirror);
+  const bits = binarize(x.getImageData(0, 0, HEAD, R).data, HEAD, R, doc.dither);
+  return { bits, c, x, R };
+}
+function packJob(bits, W, H, dens) {
+  let last = -1;
+  for (let y = H - 1; y >= 0 && last < 0; y--) for (let x = 0; x < W; x++) if (bits[y * W + x]) { last = y; break }
+  const rows = last + 1, wb = W / 8, parts = [Uint8Array.of(0x1b, 0x40, 0x1b, 0x4e, 0x04, dens)];
+  for (let y0 = 0; y0 < rows; y0 += 256) {
+    const h = Math.min(256, rows - y0), band = new Uint8Array(8 + wb * h);
+    band.set([0x1d, 0x76, 0x30, 0x00, wb & 255, wb >> 8, h & 255, h >> 8]);
+    for (let y = 0; y < h; y++) for (let xb = 0; xb < wb; xb++) {
+      let v = 0; const o = (y0 + y) * W + xb * 8;
+      for (let b = 0; b < 8; b++) v = v << 1 | bits[o + b];
+      band[8 + y * wb + xb] = v;
+    }
+    parts.push(band);
+  }
+  parts.push(Uint8Array.of(0x1b, 0x64, 0x78, 0x1b, 0x64, 0x78));
+  const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0));
+  let o = 0; for (const p of parts) { out.set(p, o); o += p.length }
+  return { job: out, rows };
+}
+
+// ================= view =================
+const cv = $('#page'), ctx = cv.getContext('2d'), stage = $('#stage');
+let K = 1, dpr = 1;
+const lh = L => L.w * L.proc.height / L.proc.width;
+function layout() {
+  if (tool === 'tryon') return tryLayout();
+  const r = stage.getBoundingClientRect(), pad = 24, pp = P();
+  K = Math.min((r.width - pad) / pp.w, (r.height - pad) / pp.h);
+  dpr = Math.min(3, window.devicePixelRatio || 1);
+  cv.style.width = pp.w * K + 'px'; cv.style.height = pp.h * K + 'px';
+  cv.width = Math.round(pp.w * K * dpr); cv.height = Math.round(pp.h * K * dpr);
+  draw();
+}
+let prevCache = null;
+function draw() {
+  const k = K * dpr, W = cv.width, H = cv.height, pp = P();
+  if (preview) {
+    if (!prevCache) { const r = renderRaster(); const pc = document.createElement('canvas'); pc.width = HEAD; pc.height = r.R;
+      const px = pc.getContext('2d'), im = px.createImageData(HEAD, r.R);
+      for (let i = 0, j = 0; i < r.bits.length; i++, j += 4) { const b = r.bits[i]; im.data[j] = b ? 70 : 255; im.data[j + 1] = b ? 40 : 255; im.data[j + 2] = b ? 160 : 255; im.data[j + 3] = 255 }
+      px.putImageData(im, 0, 0); prevCache = pc }
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(prevCache, 0, TOP * k, HEAD / MM * k, prevCache.height / MM * k);
+  } else compose(ctx, k, 0, W, H, false, showOrig);
+  ctx.fillStyle = 'rgba(109,77,255,.10)';
+  ctx.fillRect(0, 0, W, TOP * k); ctx.fillRect(0, (pp.h - BOT) * k, W, BOT * k);
+  if (pp.w * MM > HEAD + 2) ctx.fillRect(HEAD / MM * k, 0, W, H);
+  ctx.fillStyle = 'rgba(109,77,255,.6)'; ctx.font = `${3 * k}px Archivo,sans-serif`;
+  ctx.fillText(doc.mirror && !preview ? 'not printed · page prints mirrored' : 'not printed', 3 * k, TOP * k * 0.65);
+  if (sel && !preview) {
+    const L = sel, h = lh(L);
+    ctx.save(); ctx.translate(L.cx * k, L.cy * k); ctx.rotate(L.rot * Math.PI / 180);
+    ctx.strokeStyle = '#6d4dff'; ctx.lineWidth = 2 * dpr; ctx.setLineDash([6 * dpr, 4 * dpr]);
+    ctx.strokeRect(-L.w * k / 2, -h * k / 2, L.w * k, h * k);
+    ctx.restore();
+  }
+  $('#empty').style.display = layers.length ? 'none' : 'flex';
+  $('#cmp').style.display = sel && !preview ? 'block' : 'none';
+}
+function invalidate() { prevCache = null }
+
+// ================= history (undo / redo) =================
+let hist = [], hi = -1;
+const snap = () => ({ sel: layers.indexOf(sel), doc: { ...doc }, L: layers.map(L => ({ src: L.src, p: { ...L.p }, crop: { ...L.crop }, cx: L.cx, cy: L.cy, w: L.w, rot: L.rot, flip: L.flip })) });
+const sig = s => JSON.stringify([s.sel, s.doc, s.L.map(l => [l.src._id, l.p, l.crop, +l.cx.toFixed(2), +l.cy.toFixed(2), +l.w.toFixed(2), +l.rot.toFixed(1), l.flip])]);
+function commit() {
+  const s = snap(), g = sig(s);
+  if (hi >= 0 && hist[hi].g === g) return;
+  hist = hist.slice(0, hi + 1); hist.push({ s, g }); if (hist.length > 60) hist.shift(); hi = hist.length - 1; histUI();
+}
+function restore(s) {
+  doc = { ...s.doc };
+  layers = s.L.map(l => { const L = { ...l, p: { ...l.p }, crop: { ...l.crop } }; process(L); return L });
+  sel = layers[s.sel] || null; invalidate(); layout(); syncPanel(); histUI();
+}
+function histUI() { $('#undo').disabled = hi <= 0; $('#redo').disabled = hi >= hist.length - 1 }
+$('#undo').onclick = () => { if (hi > 0) { hi--; restore(hist[hi].s) } };
+$('#redo').onclick = () => { if (hi < hist.length - 1) { hi++; restore(hist[hi].s) } };
+
+// ================= layers =================
+function srcFromImage(img) {
+  const s = Math.min(1, WORK / Math.max(img.width, img.height));
+  const src = document.createElement('canvas'); src.width = Math.round(img.width * s); src.height = Math.round(img.height * s);
+  const x = src.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, src.width, src.height); x.drawImage(img, 0, 0, src.width, src.height);
+  src._id = ++srcSeq; return src;
+}
+async function addImage(file) {
+  let img;
+  try { img = await createImageBitmap(file) } catch { toast('Could not open that image'); return }
+  const src = srcFromImage(img);
+  const pp = P(), L = { src, p: { ...DEF, ...store.get('lastParams', {}) }, crop: { l: 0, r: 0, t: 0, b: 0 }, cx: pp.w / 2, cy: TOP + (pp.h - TOP - BOT) / 2, w: 100, rot: 0, flip: false };
+  const ar = src.height / src.width; L.w = Math.min(120, 150 / ar);
+  process(L); layers.push(L); sel = L; invalidate(); syncPanel(); draw(); commit();
+  if (tool === 'add') openTool('stencil');
+}
+function hit(mx, my) {
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const L = layers[i], a = -L.rot * Math.PI / 180, dx = mx - L.cx, dy = my - L.cy;
+    const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
+    if (Math.abs(lx) <= L.w / 2 && Math.abs(ly) <= lh(L) / 2) return L;
+  }
+  return null;
+}
+
+// ================= gestures =================
+const ptrs = new Map(); let g0 = null, moved = false;
+const toMM = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / K, (e.clientY - r.top) / K] };
+function gestureStart() {
+  if (!sel) return;
+  const pts = [...ptrs.values()];
+  if (pts.length === 1) g0 = { kind: 1, p: pts[0], cx: sel.cx, cy: sel.cy };
+  else if (pts.length >= 2) { const [a, b] = pts; g0 = { kind: 2, d: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ang: Math.atan2(b[1] - a[1], b[0] - a[0]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], cx: sel.cx, cy: sel.cy, w: sel.w, rot: sel.rot } }
+}
+stage.addEventListener('pointerdown', e => {
+  if (e.target.closest('button')) return;
+  if (tool === 'tryon') return tryDown(e);
+  const p = toMM(e); ptrs.set(e.pointerId, p); stage.setPointerCapture(e.pointerId);
+  if (ptrs.size === 1) { const L = hit(p[0], p[1]); if (L) { sel = L; syncPanel(); draw() } else if (e.target === cv) { sel = null; syncPanel(); draw() } }
+  gestureStart();
+});
+stage.addEventListener('pointermove', e => {
+  if (tool === 'tryon') return tryMove(e);
+  if (!ptrs.has(e.pointerId) || !sel || !g0 || preview) return;
+  ptrs.set(e.pointerId, toMM(e)); moved = true;
+  const pts = [...ptrs.values()];
+  if (g0.kind === 1 && pts.length === 1) { sel.cx = g0.cx + pts[0][0] - g0.p[0]; sel.cy = g0.cy + pts[0][1] - g0.p[1] }
+  else if (g0.kind === 2 && pts.length >= 2) {
+    const [a, b] = pts, d = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    sel.w = clamp(g0.w * d / g0.d, 5, 400);
+    sel.rot = ((g0.rot + (ang - g0.ang) * 180 / Math.PI + 540) % 360) - 180;
+    sel.cx = g0.cx + (a[0] + b[0]) / 2 - g0.m[0]; sel.cy = g0.cy + (a[1] + b[1]) / 2 - g0.m[1];
+  }
+  invalidate(); showDims(); draw();
+});
+const up = e => { if (tool === 'tryon') return tryUp(e); if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); gestureStart();
+  if (!ptrs.size) { g0 = null; $('#dims').style.display = 'none'; syncPanel(); if (moved) commit(); moved = false } };
+stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+function showDims() { if (!sel) return; const el = $('#dims'); el.style.display = 'block'; el.textContent = `${sel.w.toFixed(0)} × ${lh(sel).toFixed(0)} mm · ${Math.round(sel.rot)}°` }
+const cmp = $('#cmp');
+cmp.addEventListener('pointerdown', e => { e.stopPropagation(); showOrig = true; draw() });
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) cmp.addEventListener(ev, () => { if (showOrig) { showOrig = false; draw() } });
+
+// ================= panels =================
+const seg = (el, items, attr) => $(el).innerHTML = items.map(([v, n]) => `<button data-${attr}="${v}">${n}</button>`).join('');
+seg('#modes', MODES.map(m => [m.id, m.name]), 'm');
+seg('#dens', [[1, 'Light'], [5, 'Medium'], [6, 'Dark']], 'd');
+seg('#paper', Object.entries(PAPERS).map(([k, v]) => [k, v.name + ' paper']), 'pp');
+seg('#dith', DITH, 'di');
+seg('#cropPre', CROPS, 'cp');
+const sliders = ['detail', 'thr', 'darks', 'thick', 'smooth', 'shade', 'bright', 'contrast'];
+const fmt = { detail: v => (+v).toFixed(1), contrast: v => (+v).toFixed(2), shade: v => v + '%', smooth: v => ['off', 'low', 'mid', 'high'][v], thick: v => ['thin', '+1', '+2', '+3'][v] };
+function setOut(el) { el.nextElementSibling.textContent = (fmt[el.id] || (v => v))(el.value) }
+function syncPanel() {
+  const L = sel, on = !!L;
+  $$('#sheet [data-p=stencil] input, #sheet [data-p=stencil] button, #sheet [data-p=size] input, #sheet [data-p=size] button, #sheet [data-p=crop] input, #sheet [data-p=crop] button').forEach(el => el.disabled = !on);
+  $$('#dith button').forEach(b => { b.disabled = false; b.classList.toggle('on', b.dataset.di === doc.dither) });
+  $$('#dens button').forEach(b => b.classList.toggle('on', +b.dataset.d === density));
+  $$('#paper button').forEach(b => b.classList.toggle('on', b.dataset.pp === doc.paper));
+  $('#mirrorPage').classList.toggle('on', doc.mirror); $('#prevBtn').classList.toggle('on', preview);
+  if (!L) return;
+  $$('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === L.p.mode));
+  for (const s of sliders) { const el = $('#' + s); el.value = L.p[s]; setOut(el); el.closest('label').style.display = USES[L.p.mode].includes(s) ? '' : 'none' }
+  $('#dithWrap').style.display = USES[L.p.mode].includes('shade') ? '' : 'none';
+  $('#darks').closest('label').firstChild.textContent = L.p.mode === 'ink' ? 'Darkness cut' : 'Black fill';
+  $('#clean').classList.toggle('on', L.p.clean); $('#flat').classList.toggle('on', L.p.flat);
+  $('#wmm').value = Math.round(L.w); $('#hmm').value = Math.round(lh(L));
+  $('#rot').value = Math.round(L.rot); setOut($('#rot'));
+  for (const [id, k] of [['cl', 'l'], ['cr', 'r'], ['ct', 't'], ['cb', 'b']]) { $('#' + id).value = L.crop[k]; setOut($('#' + id)) }
+}
+const params = () => { store.set('lastParams', sel.p); reprocess(sel, true); syncPanel(); commit() };
+$('#modes').onclick = e => { const b = e.target.closest('button'); if (!b || !sel) return;
+  const m = MODES.find(x => x.id === b.dataset.m); sel.p = { ...sel.p, mode: m.id, ...m.p }; params() };
+for (const s of sliders) { const el = $('#' + s);
+  el.oninput = () => { if (!sel) return; sel.p[s] = +el.value; setOut(el); reprocess(sel) };
+  el.onchange = () => { if (!sel) return; store.set('lastParams', sel.p); commit() } }
+$('#clean').onclick = () => { if (!sel) return; sel.p.clean = !sel.p.clean; params() };
+$('#flat').onclick = () => { if (!sel) return; sel.p.flat = !sel.p.flat; params() };
+$('#reset').onclick = () => { if (!sel) return; sel.p = { ...DEF }; params() };
+$('#dith').onclick = e => { const b = e.target.closest('button'); if (!b) return; doc.dither = b.dataset.di; store.set('dither', doc.dither); invalidate(); syncPanel(); draw(); commit(); if (!preview) toast('Shading style shows in Print preview') };
+const ar = () => sel.proc.height / sel.proc.width;
+const tx = () => { invalidate(); syncPanel(); draw(); commit() };
+$('#wmm').onchange = e => { sel.w = clamp(+e.target.value || sel.w, 5, 400); tx() };
+$('#hmm').onchange = e => { sel.w = clamp((+e.target.value || 1) / ar(), 5, 400); tx() };
+$('#rot').oninput = e => { sel.rot = +e.target.value; setOut(e.target); invalidate(); draw() };
+$('#rot').onchange = () => commit();
+$('#r90').onclick = () => { sel.rot = ((sel.rot + 90 + 180) % 360) - 180; tx() };
+$('#flip').onclick = () => { sel.flip = !sel.flip; tx() };
+const centerSel = () => { const pp = P(); sel.cx = pp.w / 2; sel.cy = TOP + (pp.h - TOP - BOT) / 2 };
+$('#center').onclick = () => { centerSel(); tx() };
+$('#fit').onclick = () => { const pp = P(), a = ar(); sel.rot = 0; sel.w = Math.min(Math.min(pp.w, HEAD / MM) - 10, (pp.h - TOP - BOT - 10) / a); centerSel(); tx() };
+$('#front').onclick = () => { layers = layers.filter(l => l !== sel).concat(sel); tx() };
+$('#dup').onclick = () => { const L = { ...sel, p: { ...sel.p }, crop: { ...sel.crop }, cx: sel.cx + 10, cy: sel.cy + 10 }; layers.push(L); sel = L; tx() };
+$('#del').onclick = () => { layers = layers.filter(l => l !== sel); sel = layers.at(-1) || null; tx(); toast('Deleted · tap undo to bring it back') };
+function setCrop(c) { const old = sel.proc.width; sel.crop = c; process(sel); sel.w *= sel.proc.width / old }
+for (const [id, k] of [['cl', 'l'], ['cr', 'r'], ['ct', 't'], ['cb', 'b']]) { const el = $('#' + id);
+  el.oninput = () => { if (!sel) return; const c = { ...sel.crop, [k]: +el.value };
+    const o = { l: 'r', r: 'l', t: 'b', b: 't' }[k]; if (c[k] + c[o] > 92) c[k] = 92 - c[o];
+    setOut(el); setCrop(c); invalidate(); draw() };
+  el.onchange = () => { syncPanel(); commit() } }
+function autoTrim(L) {
+  const s = L.src, x = s.getContext('2d', { willReadFrequently: true }), d = x.getImageData(0, 0, s.width, s.height).data;
+  let x0 = s.width, y0 = s.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < s.height; y += 2) for (let X = 0; X < s.width; X += 2) {
+    const j = (y * s.width + X) * 4; if (d[j] + d[j + 1] + d[j + 2] < 600) { if (X < x0) x0 = X; if (X > x1) x1 = X; if (y < y0) y0 = y; if (y > y1) y1 = y }
+  }
+  if (x1 < 0) return null;
+  const pad = 0.015, f = (v, n) => clamp(v / n * 100, 0, 90);
+  return { l: f(x0 - pad * s.width, s.width), t: f(y0 - pad * s.height, s.height), r: f(s.width - x1 - pad * s.width, s.width), b: f(s.height - y1 - pad * s.height, s.height) };
+}
+$('#cropPre').onclick = e => { const b = e.target.closest('button'); if (!b || !sel) return; const v = b.dataset.cp;
+  if (v === 'free') setCrop({ l: 0, r: 0, t: 0, b: 0 });
+  else if (v === 'trim') { const c = autoTrim(sel); if (c) setCrop(c); else toast('Nothing to trim') }
+  else { const a = +v, sw = sel.src.width, sh = sel.src.height; let cw = sw, ch = sh;
+    if (sw / sh > a) cw = sh * a; else ch = sw / a;
+    const l = (sw - cw) / 2 / sw * 100, t = (sh - ch) / 2 / sh * 100; setCrop({ l, r: l, t, b: t }) }
+  tx() };
+$('#dens').onclick = e => { const b = e.target.closest('button'); if (!b) return; density = +b.dataset.d; store.set('density', density); syncPanel() };
+$('#paper').onclick = e => { const b = e.target.closest('button'); if (!b) return; doc.paper = b.dataset.pp; store.set('paper', doc.paper); invalidate(); layout(); syncPanel(); commit() };
+$('#mirrorPage').onclick = () => { doc.mirror = !doc.mirror; tx() };
+$('#prevBtn').onclick = () => { preview = !preview; syncPanel(); draw() };
+function openTool(t) {
+  tool = t;
+  $$('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === t));
+  $$('#sheet .p').forEach(p => p.classList.toggle('show', p.dataset.p === t));
+  if (t === 'add') listSaved();
+  const tr = t === 'tryon';
+  cv.style.display = tr ? 'none' : ''; $('#tryc').style.display = tr && TT.photo ? 'block' : 'none';
+  $('#tryEmpty').style.display = tr && !TT.photo ? 'flex' : 'none';
+  if (tr) { $('#empty').style.display = 'none'; $('#cmp').style.display = 'none'; trySync() } else draw();
+  setTimeout(layout, 0);
+}
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) openTool(b.dataset.t) };
+$('#addBig').onclick = $('#addImg').onclick = () => $('#file').click();
+$('#file').onchange = async e => { for (const f of [...e.target.files]) await addImage(f); e.target.value = '' };
+$('#newBtn').onclick = () => { if (!layers.length) return; layers = []; sel = null; doc.mirror = false; tx(); toast('New page · tap undo to go back') };
+
+// ================= saved designs (IndexedDB, on this device) =================
+let dbp = null;
+function db() {
+  return dbp ||= new Promise((res, rej) => { const r = indexedDB.open('ink-studio', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('designs', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) });
+}
+const tx2 = async (mode, fn) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction('designs', mode), s = t.objectStore('designs'); const r = fn(s); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error) }) };
+const toBlob = (c, type = 'image/png', q) => new Promise(r => c.toBlob(r, type, q));
+let curId = null;
+async function saveDesign() {
+  if (!layers.length) { toast('Add a design first'); return }
+  try {
+    const name = $('#saveBtn').dataset.name || `Stencil ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const srcs = new Map();
+    for (const L of layers) if (!srcs.has(L.src._id)) srcs.set(L.src._id, await toBlob(L.src));
+    const th = document.createElement('canvas'), pp = P(); th.width = 210; th.height = Math.round(210 * pp.h / pp.w);
+    compose(th.getContext('2d'), 210 / pp.w, 0, th.width, th.height, false);
+    const rec = { id: curId || Date.now(), name, date: Date.now(), doc: { ...doc }, thumb: await toBlob(th, 'image/jpeg', 0.8),
+      srcs: [...srcs].map(([id, blob]) => ({ id, blob })),
+      layers: layers.map(L => ({ src: L.src._id, p: L.p, crop: L.crop, cx: L.cx, cy: L.cy, w: L.w, rot: L.rot, flip: L.flip })) };
+    await tx2('readwrite', s => s.put(rec)); curId = rec.id;
+    toast('Saved on this phone'); listSaved();
+  } catch (e) { toast('Could not save: ' + e.message, 3000) }
+}
+async function openDesign(id) {
+  const rec = await tx2('readonly', s => s.get(id)); if (!rec) return;
+  const map = new Map();
+  for (const { id: sid, blob } of rec.srcs) { const src = srcFromImage(await createImageBitmap(blob)); map.set(sid, src) }
+  doc = { ...doc, ...rec.doc };
+  layers = rec.layers.map(l => { const L = { ...l, src: map.get(l.src), p: { ...DEF, ...l.p }, crop: { ...l.crop } }; process(L); return L });
+  sel = layers.at(-1) || null; curId = rec.id; invalidate(); layout(); syncPanel(); commit(); openTool('stencil'); toast('Opened ' + rec.name);
+}
+let armed = null;
+async function listSaved() {
+  let all = [];
+  try { all = await tx2('readonly', s => s.getAll()) } catch { $('#savedHint').textContent = 'Saving is not available in this browser.'; return }
+  all.sort((a, b) => b.date - a.date);
+  $('#savedHint').textContent = all.length ? '' : 'Nothing saved yet. Designs you save stay on this phone, in this browser.';
+  const el = $('#saved'); el.innerHTML = '';
+  for (const r of all) {
+    const d = document.createElement('div'); d.className = 'd';
+    const img = document.createElement('img'); img.src = URL.createObjectURL(r.thumb); img.alt = '';
+    const n = document.createElement('div'); n.className = 'n'; n.textContent = r.name;
+    const t = document.createElement('div'); t.className = 't'; t.textContent = new Date(r.date).toLocaleDateString();
+    const bs = document.createElement('div');
+    const o = document.createElement('button'); o.textContent = 'Open'; o.onclick = () => openDesign(r.id);
+    const x = document.createElement('button'); x.textContent = 'Delete'; x.className = 'danger';
+    x.onclick = async () => { if (armed !== r.id) { armed = r.id; x.textContent = 'Sure?'; setTimeout(() => { if (armed === r.id) { armed = null; x.textContent = 'Delete' } }, 3000); return }
+      await tx2('readwrite', s => s.delete(r.id)); if (curId === r.id) curId = null; armed = null; listSaved() };
+    bs.append(o, x); d.append(img, n, t, bs); el.append(d);
+  }
+}
+$('#saveBtn').onclick = saveDesign;
+
+// ================= bluetooth =================
+const log = (...a) => { const el = $('#log'); el.textContent += a.join(' ') + '\n'; el.scrollTop = 1e9 };
+const hex = u8 => [...u8].map(b => b.toString(16).padStart(2, '0')).join(' ');
+let dev = null, wch = null, busy = false, maxPkt = 244;
+const st = { battery: null, lid: null, paper: null };
+let doneWaiter = null;
+const chunkEl = $('#chunk'); chunkEl.value = store.get('chunk', 244); setOut(chunkEl);
+chunkEl.oninput = () => { setOut(chunkEl); store.set('chunk', +chunkEl.value) };
+function connUI() {
+  const ok = !!(dev && dev.gatt.connected && wch);
+  $('#conn').classList.toggle('ok', ok);
+  let t = ok ? (dev.name || 'Printer').replace(/-Q\w+$/, '') : 'Connect';
+  if (ok && st.battery != null) t += ` · ${st.battery}%`;
+  $('#connTxt').textContent = t;
+  const s = [];
+  if (ok) { if (st.lid === false) s.push('Lid is open'); if (st.paper === false) s.push('No paper loaded'); if (st.paper === true && st.lid !== false) s.push('Paper loaded, ready') }
+  if (s.length && !busy) $('#pstat').textContent = s.join(' · ');
+}
+function onNote(e) {
+  const v = new Uint8Array(e.target.value.buffer); log('←', hex(v));
+  if (v[0] === 0x02 && v.length > 2 && v[1] >= 20) { maxPkt = v[1]; log('printer packet size', maxPkt) }
+  for (let i = 0; i + 1 < v.length; i++) if (v[i] === 0x1a) {
+    const t = v[i + 1], d = v[i + 2];
+    if (t === 0x04) st.battery = d;
+    if (t === 0x05) st.lid = d === 0x98 ? true : d === 0x99 ? false : st.lid;
+    if (t === 0x06) st.paper = d === 0x89 ? true : d === 0x88 ? false : st.paper;
+    if (t === 0x0f && doneWaiter) { doneWaiter(); doneWaiter = null }
+  }
+  connUI();
+}
+const SVC = [0xff00, 0xff80, 0xae30, 0x18f0, 0xfee7, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455'];
+const is = (c, s) => c.uuid.endsWith(s) || c.uuid.startsWith('0000' + s);
+async function connect() {
+  if (!navigator.bluetooth) { $('#nobt').style.display = 'block'; return }
+  try {
+    dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'M08F' }, { namePrefix: 'M08' }, { services: [0xff00] }], optionalServices: SVC });
+    dev.addEventListener('gattserverdisconnected', () => { wch = null; log('disconnected'); connUI() });
+    $('#connTxt').textContent = 'Connecting…';
+    const srv = await dev.gatt.connect();
+    log('connected to', dev.name);
+    let svcs = []; try { svcs = await srv.getPrimaryServices() } catch (e) { log('list services failed', e.message) }
+    for (const s of svcs) { let cs = []; try { cs = await s.getCharacteristics() } catch {}
+      log('svc', s.uuid); for (const c of cs) log('  chr', c.uuid, Object.entries(c.properties).filter(([, v]) => v === true).map(([k]) => k).join(',')) }
+    const s = await srv.getPrimaryService(0xff00), cs = await s.getCharacteristics();
+    wch = cs.find(c => is(c, 'ff02')) || cs.find(c => c.properties.write || c.properties.writeWithoutResponse);
+    for (const c of cs) if (c.properties.notify && c !== wch) { try { await c.startNotifications(); c.addEventListener('characteristicvaluechanged', onNote) } catch (e) { log('notify fail', c.uuid) } }
+    log('write →', wch.uuid);
+    connUI(); await sleep(300); await readStatus();
+  } catch (e) { log('connect error:', e.message); if (!(dev && dev.gatt.connected)) wch = null; connUI() }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function send(u8, prog) {
+  const n = Math.min(+chunkEl.value, maxPkt);
+  for (let o = 0; o < u8.length; o += n) {
+    const part = u8.subarray(o, o + n);
+    if (wch.properties.write) await wch.writeValueWithResponse(part); else await wch.writeValueWithoutResponse(part);
+    prog && prog(Math.min(1, (o + n) / u8.length));
+  }
+}
+async function readStatus() {
+  if (!wch) return;
+  await send(Uint8Array.of(0x1f, 0x11, 0x12)); await sleep(150);
+  await send(Uint8Array.of(0x1f, 0x11, 0x11)); await sleep(150);
+  await send(Uint8Array.of(0x1f, 0x11, 0x08)); await sleep(200); connUI();
+}
+async function printBits(bits, R, label) {
+  if (!wch) { await connect(); if (!wch) return }
+  if (busy) return; busy = true; $('#printBtn').disabled = $('#testBtn').disabled = true;
+  const bar = $('#bar div'), ps = $('#pstat');
+  try {
+    st.lid = st.paper = null; await readStatus();
+    if (st.lid === false) throw new Error('The lid is open. Close it and try again.');
+    if (st.paper === false) throw new Error('No paper detected. Insert the stencil sheet, wait until it is pulled in, then print.');
+    const { job, rows } = packJob(bits, HEAD, R, density);
+    if (!rows) throw new Error('Nothing to print yet.');
+    log(`job ${label}: ${rows} rows, ${job.length} bytes`);
+    ps.textContent = `Printing… keep the phone near the printer (${Math.round(job.length / 1024)} KB)`;
+    const t0 = performance.now();
+    await send(job, f => { bar.style.width = (f * 100).toFixed(1) + '%' });
+    await Promise.race([new Promise(r => doneWaiter = r), sleep(8000)]);
+    ps.textContent = `Done in ${((performance.now() - t0) / 1000).toFixed(0)} s. Peel the stencil gently.`;
+  } catch (e) { ps.textContent = e.message; log('print error:', e.message) }
+  busy = false; $('#printBtn').disabled = $('#testBtn').disabled = false; setTimeout(() => bar.style.width = '0', 2500);
+}
+$('#conn').onclick = connect;
+$('#statBtn').onclick = readStatus;
+$('#copyLog').onclick = async () => { try { await navigator.clipboard.writeText($('#log').textContent); toast('Log copied') } catch { toast('Copy failed') } };
+$('#printBtn').onclick = () => { const r = renderRaster(); printBits(r.bits, r.R, 'page') };
+$('#ejectBtn').onclick = async () => { if (wch) await send(Uint8Array.of(0x1b, 0x40, 0x1b, 0x64, 0x78)) };
+$('#testBtn').onclick = () => {
+  const R = rowsFor(), c = document.createElement('canvas'); c.width = HEAD; c.height = R; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, HEAD, R); x.strokeStyle = '#000'; x.fillStyle = '#000';
+  const m = MM; x.lineWidth = 3; x.strokeRect(10 * m, 5 * m, 50 * m, 50 * m);
+  x.font = `bold ${6 * m}px sans-serif`; x.fillText('Ink Studio test', 70 * m, 18 * m);
+  x.font = `${4 * m}px sans-serif`; x.fillText('Square should measure 50 × 50 mm', 70 * m, 30 * m);
+  x.fillText('Line below spans the full print width', 70 * m, 40 * m);
+  x.fillRect(0, 62 * m, HEAD, 2); for (let i = 0; i <= 210; i += 10) x.fillRect(i * m, 58 * m, 2, 8 * m);
+  const d = x.getImageData(0, 0, HEAD, R).data, b = new Uint8Array(HEAD * R);
+  for (let i = 0; i < b.length; i++) b[i] = d[i * 4] < 128 ? 1 : 0;
+  printBits(b, R, 'test');
+};
+$('#pngBtn').onclick = () => { const r = renderRaster(), im = r.x.createImageData(HEAD, r.R);
+  for (let i = 0, j = 0; i < r.bits.length; i++, j += 4) { const v = r.bits[i] ? 0 : 255; im.data[j] = im.data[j + 1] = im.data[j + 2] = v; im.data[j + 3] = 255 }
+  r.x.putImageData(im, 0, 0); r.c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'stencil.png'; a.click() }) };
+
+
+// ================= try-on: design on a body photo =================
+const TT = { photo: null, mask: null, skin: null, cx: 0, cy: 0, w: 0, rot: 0, opa: 85, fade: 15, wrap: 0, src: 'orig', onlySkin: true, tool: 'move', brush: 50, placedFor: null };
+const tc = $('#tryc'), tctx = tc.getContext('2d');
+let TK = 1, tdpr = 1;
+const MAXP = 1800;
+function tryLayout() {
+  if (!TT.photo) return;
+  const r = stage.getBoundingClientRect(), pad = 24, P0 = TT.photo;
+  TK = Math.min((r.width - pad) / P0.width, (r.height - pad) / P0.height);
+  tdpr = Math.min(2, window.devicePixelRatio || 1);
+  tc.style.width = P0.width * TK + 'px'; tc.style.height = P0.height * TK + 'px';
+  tc.width = Math.round(P0.width * TK * tdpr); tc.height = Math.round(P0.height * TK * tdpr);
+  tryDraw();
+}
+async function loadBody(file) {
+  let img; try { img = await createImageBitmap(file) } catch { toast('Could not open that photo'); return }
+  const s = Math.min(1, MAXP / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  TT.photo = c; TT.mask = document.createElement('canvas'); TT.mask.width = c.width; TT.mask.height = c.height;
+  TT.skin = skinMask(c); TT.placedFor = null; openTool('tryon');
+}
+// rough skin detector (YCbCr range), softened; 255 = skin
+function skinMask(c) {
+  const w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) {
+    const R = d[j], G = d[j + 1], B = d[j + 2];
+    const Y = 0.299 * R + 0.587 * G + 0.114 * B, Cb = 128 - 0.168736 * R - 0.331264 * G + 0.5 * B, Cr = 128 + 0.5 * R - 0.418688 * G - 0.081312 * B;
+    g[i] = (Y > 45 && Cb > 72 && Cb < 132 && Cr > 130 && Cr < 180 && R > B) ? 255 : 0;
+  }
+  const b = blurGray(g, w, h, Math.max(2, w / 300));
+  const m = document.createElement('canvas'); m.width = w; m.height = h;
+  const mx = m.getContext('2d'), im = mx.createImageData(w, h);
+  for (let i = 0, j = 0; i < b.length; i++, j += 4) { const a = clamp((b[i] - 70) * 2.2, 0, 255); im.data[j] = im.data[j + 1] = im.data[j + 2] = 0; im.data[j + 3] = a }
+  mx.putImageData(im, 0, 0); return m;
+}
+function trySrcImg() { if (!sel) return null; return TT.src === 'stencil' ? sel.proc : sel.orig }
+function placeDefault() {
+  const im = trySrcImg(); if (!im || !TT.photo) return;
+  if (TT.placedFor === sel) return;
+  TT.placedFor = sel; TT.cx = TT.photo.width / 2; TT.cy = TT.photo.height / 2; TT.rot = 0;
+  TT.w = Math.min(TT.photo.width * 0.45, TT.photo.height * 0.45 * im.width / im.height);
+}
+// tattoo drawn into an offscreen canvas in photo pixels (with optional cylinder wrap)
+const tl = document.createElement('canvas');
+function renderTattoo(W, H, k) {
+  tl.width = W; tl.height = H; const x = tl.getContext('2d');
+  x.clearRect(0, 0, W, H);
+  const im = trySrcImg(); if (!im) return tl;
+  const w = TT.w * k, h = w * im.height / im.width;
+  x.save(); x.translate(TT.cx * k, TT.cy * k); x.rotate(TT.rot * Math.PI / 180);
+  x.filter = `blur(${Math.max(0.4, 0.8 * k * TT.photo.width / 1500)}px)`;
+  const th = TT.wrap / 100 * 1.25;
+  if (th < 0.02) x.drawImage(im, -w / 2, -h / 2, w, h);
+  else {
+    const N = 64, map = u => Math.sin(u * th) / Math.sin(th);
+    for (let i = 0; i < N; i++) {
+      const u0 = -1 + 2 * i / N, u1 = -1 + 2 * (i + 1) / N;
+      const d0 = map(u0) * w / 2, d1 = map(u1) * w / 2;
+      const sx = (u0 + 1) / 2 * im.width, sw = im.width / N;
+      x.drawImage(im, sx, 0, sw + 0.5, im.height, d0, -h / 2, d1 - d0 + 0.6, h);
+    }
+  }
+  x.restore(); x.filter = 'none';
+  // turn white into transparent, keep ink colour: alpha = darkness
+  const id = x.getImageData(0, 0, W, H), d = id.data, f = TT.fade / 100;
+  for (let j = 0; j < d.length; j += 4) {
+    if (!d[j + 3]) continue;
+    const lum = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+    const a = (255 - lum) / 255 * (d[j + 3] / 255);
+    const mn = Math.min(d[j], d[j + 1], d[j + 2]), sc = a > 0.004 ? 1 / Math.max(a, 0.004) : 0;
+    // un-premultiply towards ink colour, then soften blacks for a healed look
+    for (let c = 0; c < 3; c++) d[j + c] = clamp((d[j + c] - 255 * (1 - a)) * sc, 0, 255) * (1 - f) + 40 * f;
+    d[j + 3] = clamp(a * 255 * (1 - f * 0.5), 0, 255);
+    void mn;
+  }
+  x.putImageData(id, 0, 0);
+  x.globalCompositeOperation = 'destination-out'; x.drawImage(TT.mask, 0, 0, W, H);
+  if (TT.onlySkin) { x.globalCompositeOperation = 'destination-in'; x.drawImage(TT.skin, 0, 0, W, H) }
+  x.globalCompositeOperation = 'source-over';
+  return tl;
+}
+function composeTry(ctx2, W, H) {
+  const k = W / TT.photo.width;
+  ctx2.globalCompositeOperation = 'source-over'; ctx2.globalAlpha = 1;
+  ctx2.drawImage(TT.photo, 0, 0, W, H);
+  const t = renderTattoo(W, H, k);
+  ctx2.globalAlpha = TT.opa / 100; ctx2.globalCompositeOperation = 'multiply'; ctx2.drawImage(t, 0, 0);
+  ctx2.globalAlpha = 1; ctx2.globalCompositeOperation = 'source-over';
+}
+let tryRaf = 0;
+function tryDraw() {
+  if (!TT.photo) return;
+  cancelAnimationFrame(tryRaf);
+  tryRaf = requestAnimationFrame(() => {
+    const W = tc.width, H = tc.height;
+    composeTry(tctx, W, H);
+    const im = trySrcImg();
+    if (im && TT.tool === 'move' && tGestureActive) {
+      const k = W / TT.photo.width, w = TT.w * k, h = w * im.height / im.width;
+      tctx.save(); tctx.translate(TT.cx * k, TT.cy * k); tctx.rotate(TT.rot * Math.PI / 180);
+      tctx.strokeStyle = '#6d4dff'; tctx.lineWidth = 2; tctx.setLineDash([6, 4]); tctx.strokeRect(-w / 2, -h / 2, w, h); tctx.restore();
+    }
+    if (tBrushAt) { const k = W / TT.photo.width; tctx.strokeStyle = '#fff'; tctx.lineWidth = 2; tctx.beginPath(); tctx.arc(tBrushAt[0] * k, tBrushAt[1] * k, TT.brush / 2 * k, 0, 7); tctx.stroke() }
+  });
+}
+// gestures in photo pixels
+const tptr = new Map(); let tg0 = null, tGestureActive = false, tBrushAt = null;
+const toPX = e => { const r = tc.getBoundingClientRect(); return [(e.clientX - r.left) / TK, (e.clientY - r.top) / TK] };
+function tStart() {
+  const pts = [...tptr.values()];
+  if (pts.length === 1) tg0 = { kind: 1, p: pts[0], cx: TT.cx, cy: TT.cy };
+  else if (pts.length >= 2) { const [a, b] = pts; tg0 = { kind: 2, d: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ang: Math.atan2(b[1] - a[1], b[0] - a[0]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], cx: TT.cx, cy: TT.cy, w: TT.w, rot: TT.rot } }
+}
+function paint(p) {
+  const x = TT.mask.getContext('2d');
+  x.globalCompositeOperation = TT.tool === 'erase' ? 'source-over' : 'destination-out';
+  x.fillStyle = '#000'; x.beginPath(); x.arc(p[0], p[1], TT.brush / 2, 0, 7); x.fill();
+  if (tg0 && tg0.last) { x.lineWidth = TT.brush; x.lineCap = 'round'; x.strokeStyle = '#000'; x.beginPath(); x.moveTo(tg0.last[0], tg0.last[1]); x.lineTo(p[0], p[1]); x.stroke() }
+  x.globalCompositeOperation = 'source-over';
+}
+function tryDown(e) {
+  if (!TT.photo || e.target !== tc) return;
+  const p = toPX(e); tptr.set(e.pointerId, p); stage.setPointerCapture(e.pointerId);
+  if (TT.tool !== 'move' && tptr.size === 1) { tg0 = { last: null }; paint(p); tg0.last = p; tBrushAt = p; tryDraw(); return }
+  tGestureActive = true; tStart(); tryDraw();
+}
+function tryMove(e) {
+  if (!tptr.has(e.pointerId)) return;
+  const p = toPX(e); tptr.set(e.pointerId, p);
+  if (TT.tool !== 'move' && tptr.size === 1) { paint(p); if (tg0) tg0.last = p; tBrushAt = p; tryDraw(); return }
+  const pts = [...tptr.values()];
+  if (!tg0) return;
+  if (tg0.kind === 1 && pts.length === 1) { TT.cx = tg0.cx + pts[0][0] - tg0.p[0]; TT.cy = tg0.cy + pts[0][1] - tg0.p[1] }
+  else if (tg0.kind === 2 && pts.length >= 2) {
+    const [a, b] = pts, d = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    TT.w = clamp(tg0.w * d / tg0.d, 20, TT.photo.width * 3);
+    TT.rot = ((tg0.rot + (ang - tg0.ang) * 180 / Math.PI + 540) % 360) - 180;
+    TT.cx = tg0.cx + (a[0] + b[0]) / 2 - tg0.m[0]; TT.cy = tg0.cy + (a[1] + b[1]) / 2 - tg0.m[1];
+  }
+  tryDraw();
+}
+function tryUp(e) {
+  if (!tptr.has(e.pointerId)) return;
+  tptr.delete(e.pointerId);
+  if (TT.tool !== 'move') { tg0 = null; tBrushAt = null; tryDraw(); return }
+  tStart(); if (!tptr.size) { tg0 = null; tGestureActive = false; tryDraw() }
+}
+seg('#tryTool', [['move', 'Move'], ['erase', 'Erase'], ['restore', 'Restore']], 'tt');
+seg('#trySrc', [['orig', 'Original art'], ['stencil', 'Stencil lines']], 'ts');
+const tSl = { tOpa: 'opa', tFade: 'fade', tWrap: 'wrap', tBrush: 'brush' };
+for (const [id, k] of Object.entries(tSl)) { const el = $('#' + id); el.value = TT[k]; setOut(el); el.oninput = () => { TT[k] = +el.value; setOut(el); tryDraw() } }
+function trySync() {
+  $$('#tryTool button').forEach(b => b.classList.toggle('on', b.dataset.tt === TT.tool));
+  $$('#trySrc button').forEach(b => b.classList.toggle('on', b.dataset.ts === TT.src));
+  $('#tSkin').classList.toggle('on', TT.onlySkin);
+  $('#brushRow').style.display = TT.tool === 'move' ? 'none' : '';
+  $('#tHint').textContent = !sel ? 'Add a design first (Designs tab), then come back here.' :
+    TT.tool === 'move' ? 'Uses the selected design. Drag to move, pinch to resize and turn.' : TT.tool === 'erase' ? 'Paint over clothes or edges to hide the tattoo there.' : 'Paint to bring erased parts back.';
+  placeDefault(); tryLayout();
+}
+$('#tryTool').onclick = e => { const b = e.target.closest('button'); if (b) { TT.tool = b.dataset.tt; trySync() } };
+$('#trySrc').onclick = e => { const b = e.target.closest('button'); if (b) { TT.src = b.dataset.ts; trySync() } };
+$('#tSkin').onclick = () => { TT.onlySkin = !TT.onlySkin; trySync() };
+$('#tEraseReset').onclick = () => { if (TT.mask) { TT.mask.getContext('2d').clearRect(0, 0, TT.mask.width, TT.mask.height); tryDraw() } };
+$('#tryCam').onclick = () => $('#bodyCam').click();
+$('#tryImp').onclick = $('#tPhoto').onclick = () => $('#bodyImp').click();
+for (const id of ['#bodyCam', '#bodyImp']) $(id).onchange = e => { const f = e.target.files[0]; if (f) loadBody(f); e.target.value = '' };
+$('#tSave').onclick = () => {
+  if (!TT.photo) return;
+  const c = document.createElement('canvas'); c.width = TT.photo.width; c.height = TT.photo.height;
+  composeTry(c.getContext('2d'), c.width, c.height);
+  c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'tattoo-preview.jpg'; a.click() }, 'image/jpeg', 0.92);
+};
+
+if (!navigator.bluetooth) $('#nobt').style.display = 'block';
+window.addEventListener('resize', layout);
+syncPanel(); layout(); commit();
+window.__ss = { TT, trySync, loadBody, tryDraw, packJob, renderRaster, get layers() { return layers }, get sel() { return sel }, get hi() { return hi }, get doc() { return doc } };
+}
+</script>
+</body>
+</html>
