@@ -155,23 +155,34 @@ nav button.on{color:var(--acc2);background:none}
     <p class="hint" id="tHint">Uses the selected design. Drag to move, pinch to resize and turn.</p>
   </div>
   <div class="p" data-p="print">
-    <div class="seg" id="dens"></div>
-    <div class="seg" id="paper"></div>
-    <h3>Anti-wrinkle lines (printed down both sides of the sheet)</h3>
-    <div class="seg" id="anti"></div>
+    <style>
+      .opt{display:grid;grid-template-columns:6.8em minmax(0,1fr);gap:10px;align-items:center;margin-bottom:12px}
+      .opt>span{font-size:15px}
+      .opt small{display:block;color:var(--mute);font-size:12px;line-height:1.3}
+      .pills{display:flex;gap:6px;flex-wrap:wrap}.pills button{flex:1 1 0;min-width:4.2em;border-radius:999px;padding:0 10px}
+      .step{display:grid;grid-template-columns:1fr 1.2fr 1fr;border:1px solid var(--line);border-radius:999px;overflow:hidden;max-width:220px}
+      .step button{border:0;border-radius:0;font-size:22px;background:none}.step output{display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+      .opt input[type=range]{max-width:none}
+      .pfoot{position:sticky;bottom:-6px;background:var(--panel);margin:4px -14px 0;padding:10px 14px 12px;border-top:1px solid var(--line);display:flex;gap:12px;align-items:center}
+      .pfoot div{flex:1;min-width:0}.pfoot b{display:block;font-size:14px}.pfoot small{display:block;color:var(--mute);font-size:12px;line-height:1.35}
+      .pfoot button{min-width:120px;min-height:50px;font-size:17px;border-radius:999px}
+    </style>
+    <div class="opt"><span>Copies</span><div class="step"><button id="cMinus" aria-label="Fewer copies">−</button><output id="copies">1</output><button id="cPlus" aria-label="More copies">+</button></div></div>
+    <div class="opt"><span>Anti-wrinkle<small>lines down both sides</small></span><div class="pills" id="anti"></div></div>
+    <div class="opt"><span>Mirror</span><div class="pills" id="mir"></div></div>
+    <div class="opt"><span>Darkness</span><div class="pills" id="dens"></div></div>
+    <div class="opt"><span>Paper</span><div class="pills" id="paper"></div></div>
     <label class="s">Safety margin<input type="range" id="safe" min="0" max="20" step="1"><output></output></label>
-    <div class="row"><button id="mirrorPage">Mirror whole page</button><button id="prevBtn">Print preview</button></div>
-    <div class="row"><button class="pri" id="printBtn">Print stencil</button></div>
     <div id="bar"><div></div></div>
-    <p class="hint" id="pstat">Insert the stencil sheet first and wait until the printer has pulled it in.</p>
-    <div class="row"><button id="testBtn">Test print</button><button id="ejectBtn">Eject paper</button><button id="pngBtn">Save PNG</button></div>
-    <details><summary>Printer details</summary>
+    <details><summary>More: test print, eject, save PNG, printer details</summary>
+      <div class="row"><button id="testBtn">Test print</button><button id="ejectBtn">Eject paper</button><button id="pngBtn">Save PNG</button></div>
       <div class="seg" id="sendMode"></div>
       <p class="hint">Fast follows the printer's own flow control so it prints in one smooth pass. Use Safe if a print comes out shifted or stops halfway.</p>
       <label class="s">Chunk size<input type="range" id="chunk" min="20" max="244" step="1"><output></output></label>
       <div class="row"><button id="statBtn">Read status</button><button id="copyLog">Copy log</button></div>
       <div id="log"></div>
     </details>
+    <div class="pfoot"><div><b id="psum"></b><small id="pstat">Insert the stencil sheet and wait until the printer pulls it in.</small></div><button class="pri" id="printBtn">Print</button></div>
   </div>
 </div>
 
@@ -615,8 +626,9 @@ for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) cmp.addEventLis
 // ================= panels =================
 const seg = (el, items, attr) => $(el).innerHTML = items.map(([v, n]) => `<button data-${attr}="${v}">${n}</button>`).join('');
 seg('#modes', MODES.map(m => [m.id, m.name]), 'm');
-seg('#dens', [[1, 'Light'], [5, 'Medium'], [6, 'Dark']], 'd');
-seg('#paper', Object.entries(PAPERS).map(([k, v]) => [k, v.name + ' paper']), 'pp');
+seg('#dens', [[1, 'Light'], [5, 'Medium'], [6, 'Heavy']], 'd');
+seg('#paper', Object.entries(PAPERS).map(([k, v]) => [k, v.name]), 'pp');
+seg('#mir', [['1', 'On'], ['0', 'Off']], 'mi');
 seg('#dith', DITH, 'di');
 seg('#cropPre', CROPS, 'cp');
 seg('#anti', [[2, 'Strong'], [1, 'Weak'], [3, 'Off']], 'aw');
@@ -630,7 +642,9 @@ function syncPanel() {
   $$('#dens button').forEach(b => b.classList.toggle('on', +b.dataset.d === density));
   $$('#anti button').forEach(b => b.classList.toggle('on', +b.dataset.aw === anti));
   $$('#paper button').forEach(b => b.classList.toggle('on', b.dataset.pp === doc.paper));
-  $('#mirrorPage').classList.toggle('on', doc.mirror); $('#prevBtn').classList.toggle('on', preview);
+  $$('#mir button').forEach(b => b.classList.toggle('on', (b.dataset.mi === '1') === !!doc.mirror));
+  $('#copies').textContent = copies;
+  $('#psum').textContent = `${copies} ${copies > 1 ? 'copies' : 'copy'} · ${{ 1: 'Light', 5: 'Medium', 6: 'Heavy' }[density]} · anti-wrinkle ${['', 'weak', 'strong', 'off'][anti]}${doc.mirror ? ' · mirrored' : ''}`;
   if (!L) return;
   $$('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === L.p.mode));
   for (const s of sliders) { const el = $('#' + s); el.value = L.p[s]; setOut(el); el.closest('label').style.display = USES[L.p.mode].includes(s) ? '' : 'none' }
@@ -694,9 +708,12 @@ $('#cropPre').onclick = e => { const b = e.target.closest('button'); if (!b || !
 $('#anti').onclick = e => { const b = e.target.closest('button'); if (!b) return; anti = +b.dataset.aw; store.set('anti', anti); syncPanel() };
 $('#dens').onclick = e => { const b = e.target.closest('button'); if (!b) return; density = +b.dataset.d; store.set('density', density); syncPanel() };
 $('#paper').onclick = e => { const b = e.target.closest('button'); if (!b) return; doc.paper = b.dataset.pp; store.set('paper', doc.paper); invalidate(); layout(); syncPanel(); commit() };
-$('#mirrorPage').onclick = () => { doc.mirror = !doc.mirror; tx() };
-$('#prevBtn').onclick = () => { preview = !preview; syncPanel(); draw() };
+$('#mir').onclick = e => { const b = e.target.closest('button'); if (!b) return; doc.mirror = b.dataset.mi === '1'; tx() };
+let copies = 1;
+$('#cMinus').onclick = () => { copies = Math.max(1, copies - 1); syncPanel() };
+$('#cPlus').onclick = () => { copies = Math.min(20, copies + 1); syncPanel() };
 function openTool(t) {
+  if ((t === 'print') !== preview) { preview = t === 'print'; invalidate() }
   tool = t;
   $$('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === t));
   $$('#sheet .p').forEach(p => p.classList.toggle('show', p.dataset.p === t));
@@ -886,7 +903,7 @@ async function readStatus() {
 async function printBits(bits, R, label) {
   if (!wch) { await connect(); if (!wch) return }
   if (busy) return; busy = true; $('#printBtn').disabled = $('#testBtn').disabled = true;
-  const bar = $('#bar div'), ps = $('#pstat');
+  const bar = $('#bar div'), ps = $('#pstat'); let ok = false;
   try {
     st.lid = st.paper = null; await readStatus();
     if (st.lid === false) throw new Error('The lid is open. Close it and try again.');
@@ -900,9 +917,10 @@ async function printBits(bits, R, label) {
     const t0 = performance.now();
     await send(job, f => { bar.style.width = (f * 100).toFixed(1) + '%' });
     await Promise.race([new Promise(r => doneWaiter = r), sleep(8000)]);
-    ps.textContent = `Done in ${((performance.now() - t0) / 1000).toFixed(0)} s. Peel the stencil gently.`;
+    ps.textContent = `Done in ${((performance.now() - t0) / 1000).toFixed(0)} s. Peel the stencil gently.`; ok = true;
   } catch (e) { ps.textContent = e.message; log('print error:', e.message) }
   busy = false; $('#printBtn').disabled = $('#testBtn').disabled = false; setTimeout(() => bar.style.width = '0', 2500);
+  return ok;
 }
 $('#conn').onclick = connect;
 $('#statBtn').onclick = readStatus;
@@ -911,7 +929,25 @@ let printArmed = 0;
 $('#printBtn').onclick = () => {
   const n = outside();
   if (n && Date.now() - printArmed > 6000) { printArmed = Date.now(); $('#pstat').textContent = `${n === 1 ? 'A design goes' : n + ' designs go'} past the red safety line and may get cut off. Tap Print again to print anyway.`; toast('Past the safety line'); return }
-  printArmed = 0; const r = renderRaster(); printBits(r.bits, r.R, 'page') };
+  printArmed = 0; printCopies() };
+async function waitPaper(want, ms) {
+  const t = Date.now();
+  while (Date.now() - t < ms) { if (st.paper === want) return true; await sleep(800); if (wch) { await send(Uint8Array.of(0x1f, 0x11, 0x11)).catch(() => {}) } }
+  return st.paper === want;
+}
+async function printCopies() {
+  const r = renderRaster(), n = copies, ps = $('#pstat');
+  for (let i = 0; i < n; i++) {
+    if (i > 0) {
+      ps.textContent = `Copy ${i} done. Take the sheet out and insert sheet ${i + 1} of ${n}.`;
+      await waitPaper(false, 30000);
+      if (!(await waitPaper(true, 120000))) { ps.textContent = `Stopped after ${i} of ${n}: no new sheet inserted.`; return }
+      ps.textContent = `Sheet ${i + 1} detected, printing…`; await sleep(1800);
+    }
+    if (!(await printBits(r.bits, r.R, n > 1 ? `copy ${i + 1}/${n}` : 'page'))) return;
+  }
+  if (n > 1) ps.textContent = `All ${n} copies printed.`;
+}
 { const el = $('#safe'); el.value = SAFE; el.nextElementSibling.textContent = SAFE + ' mm';
   el.oninput = () => { SAFE = +el.value; store.set('safe', SAFE); el.nextElementSibling.textContent = SAFE + ' mm'; draw() } }
 $('#ejectBtn').onclick = async () => { if (wch) await send(Uint8Array.of(0x1b, 0x40, 0x1b, 0x64, 0x78)) };
