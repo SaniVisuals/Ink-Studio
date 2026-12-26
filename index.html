@@ -177,6 +177,7 @@ nav button.on{color:var(--acc2);background:none}
     <details><summary>More: test print, eject, save PNG, printer details</summary>
       <div class="row"><button id="testBtn">Test print</button><button id="ejectBtn">Eject paper</button><button id="pngBtn">Save PNG</button></div>
       <div class="seg" id="sendMode"></div>
+      <div class="seg" id="bandMode"></div>
       <p class="hint">Fast follows the printer's own flow control so it prints in one smooth pass. Use Safe if a print comes out shifted or stops halfway.</p>
       <label class="s">Chunk size<input type="range" id="chunk" min="20" max="244" step="1"><output></output></label>
       <div class="row"><button id="statBtn">Read status</button><button id="copyLog">Copy log</button></div>
@@ -425,12 +426,12 @@ function renderRaster() {
   const bits = binarize(x.getImageData(0, 0, HEAD, R).data, HEAD, R, doc.dither);
   return { bits, c, x, R };
 }
-function packJob(bits, W, H, dens) {
+function packJob(bits, W, H, dens, bandRows = 65535) {
   let last = -1;
   for (let y = H - 1; y >= 0 && last < 0; y--) for (let x = 0; x < W; x++) if (bits[y * W + x]) { last = y; break }
   const rows = last + 1, wb = W / 8, parts = [Uint8Array.of(0x1b, 0x40, 0x1b, 0x4e, 0x04, dens)];
-  for (let y0 = 0; y0 < rows; y0 += 256) {
-    const h = Math.min(256, rows - y0), band = new Uint8Array(8 + wb * h);
+  for (let y0 = 0; y0 < rows; y0 += bandRows) {
+    const h = Math.min(bandRows, rows - y0), band = new Uint8Array(8 + wb * h);
     band.set([0x1d, 0x76, 0x30, 0x00, wb & 255, wb >> 8, h & 255, h >> 8]);
     for (let y = 0; y < h; y++) for (let xb = 0; xb < wb; xb++) {
       let v = 0; const o = (y0 + y) * W + xb * 8;
@@ -814,11 +815,15 @@ $('#saveBtn').onclick = saveDesign;
 const log = (...a) => { const el = $('#log'); el.textContent += a.join(' ') + '\n'; el.scrollTop = 1e9 };
 const hex = u8 => [...u8].map(b => b.toString(16).padStart(2, '0')).join(' ');
 let dev = null, wch = null, busy = false, maxPkt = 244;
-const CR = { seen: false, tokens: 0, per: 1, sent: 0, waiter: null, echo: 0 };
+const CR = { seen: false, tokens: 0, per: 5, sent: 0, waiter: null, echo: 0 };
 let sendMode = store.get('sendMode', 'fast');
+let bandMode = store.get('bandMode', 'one');      // 'one': whole page as one image (M08F Plus treats each block as a new job)
 const st = { battery: null, lid: null, paper: null };
 let doneWaiter = null;
 seg('#sendMode', [['fast', 'Fast (smooth)'], ['safe', 'Safe (slow)']], 'sm');
+seg('#bandMode', [['one', 'Whole page at once'], ['blocks', 'In blocks (old)']], 'bm');
+const bmUI = () => $$('#bandMode button').forEach(b => b.classList.toggle('on', b.dataset.bm === bandMode)); bmUI();
+$('#bandMode').onclick = e => { const b = e.target.closest('button'); if (b) { bandMode = b.dataset.bm; store.set('bandMode', bandMode); bmUI() } };
 const smUI = () => $$('#sendMode button').forEach(b => b.classList.toggle('on', b.dataset.sm === sendMode)); smUI();
 $('#sendMode').onclick = e => { const b = e.target.closest('button'); if (b) { sendMode = b.dataset.sm; store.set('sendMode', sendMode); smUI() } };
 const chunkEl = $('#chunk'); chunkEl.value = store.get('chunk', 244); setOut(chunkEl);
@@ -861,7 +866,7 @@ async function connect() {
   if (!navigator.bluetooth) { $('#nobt').style.display = 'block'; return }
   try {
     dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'M08F' }, { namePrefix: 'M08' }, { services: [0xff00] }], optionalServices: SVC });
-    dev.addEventListener('gattserverdisconnected', () => { wch = null; Object.assign(CR, { seen: false, tokens: 0, per: 1, sent: 0 }); log('disconnected'); connUI() });
+    dev.addEventListener('gattserverdisconnected', () => { wch = null; Object.assign(CR, { seen: false, tokens: 0, per: 5, sent: 0 }); log('disconnected'); connUI() });
     $('#connTxt').textContent = 'Connecting…';
     const srv = await dev.gatt.connect();
     log('connected to', dev.name);
@@ -876,7 +881,7 @@ async function connect() {
     connUI(); await sleep(300); await readStatus();
     // ask how many packets one credit allows (the printer answers 1a 36 xx); unknown commands are ignored
     await send(Uint8Array.of(0x1f, 0x11, 0x36)); await sleep(400);
-    log(CR.per > 1 ? `printer allows ${CR.per} packets per credit` : 'printer did not report packets per credit');
+    log(`packets per credit: ${CR.per}`);
   } catch (e) { log('connect error:', e.message); if (!(dev && dev.gatt.connected)) wch = null; connUI() }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -927,9 +932,9 @@ async function printBits(bits, R, label) {
     if (st.paper === false) throw new Error('No paper detected. Insert the stencil sheet, wait until it is pulled in, then print.');
     await send(Uint8Array.of(0x1f, 0x11, 0x88, anti)); await sleep(120);
     log('anti-wrinkle', ['', 'weak', 'strong', 'off'][anti]);
-    const { job, rows } = packJob(bits, HEAD, R, density);
+    const { job, rows } = packJob(bits, HEAD, R, density, bandMode === 'one' ? 65535 : 256);
     if (!rows) throw new Error('Nothing to print yet.');
-    log(`job ${label}: ${rows} rows, ${job.length} bytes`);
+    log(`job ${label}: ${rows} rows, ${job.length} bytes, ${bandMode === 'one' ? 'one image' : 'blocks of 256 rows'}`);
     ps.textContent = `Printing… keep the phone near the printer (${Math.round(job.length / 1024)} KB)`;
     const t0 = performance.now();
     CR.tokens = Math.max(CR.tokens, 1); CR.sent = 0;
