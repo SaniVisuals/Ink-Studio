@@ -157,6 +157,8 @@ nav button.on{color:var(--acc2);background:none}
   <div class="p" data-p="print">
     <div class="seg" id="dens"></div>
     <div class="seg" id="paper"></div>
+    <h3>Anti-wrinkle lines (printed down both sides of the sheet)</h3>
+    <div class="seg" id="anti"></div>
     <label class="s">Safety margin<input type="range" id="safe" min="0" max="20" step="1"><output></output></label>
     <div class="row"><button id="mirrorPage">Mirror whole page</button><button id="prevBtn">Print preview</button></div>
     <div class="row"><button class="pri" id="printBtn">Print stencil</button></div>
@@ -218,6 +220,7 @@ const CROPS = [['trim', 'Auto trim'], ['free', 'Undo crop'], [1, '1:1'], [3 / 4,
 let layers = [], sel = null, tool = 'stencil', preview = false, showOrig = false;
 let doc = { paper: store.get('paper', 'a4'), mirror: false, dither: store.get('dither', 'dots') };
 let density = store.get('density', 5);
+let anti = store.get('anti', 2);              // 1 weak, 2 strong, 3 off (printer setting, sent before each print)
 let srcSeq = 0;
 const P = () => PAPERS[doc.paper];
 let SAFE = store.get('safe', 8);
@@ -616,6 +619,7 @@ seg('#dens', [[1, 'Light'], [5, 'Medium'], [6, 'Dark']], 'd');
 seg('#paper', Object.entries(PAPERS).map(([k, v]) => [k, v.name + ' paper']), 'pp');
 seg('#dith', DITH, 'di');
 seg('#cropPre', CROPS, 'cp');
+seg('#anti', [[2, 'Strong'], [1, 'Weak'], [3, 'Off']], 'aw');
 const sliders = ['detail', 'thr', 'darks', 'thick', 'smooth', 'shade', 'bright', 'contrast'];
 const fmt = { detail: v => (+v).toFixed(1), contrast: v => (+v).toFixed(2), shade: v => v + '%', smooth: v => ['off', 'low', 'mid', 'high'][v], thick: v => ['thin', '+1', '+2', '+3'][v] };
 function setOut(el) { el.nextElementSibling.textContent = (fmt[el.id] || (v => v))(el.value) }
@@ -624,6 +628,7 @@ function syncPanel() {
   $$('#sheet [data-p=stencil] input, #sheet [data-p=stencil] button, #sheet [data-p=size] input, #sheet [data-p=size] button, #sheet [data-p=crop] input, #sheet [data-p=crop] button').forEach(el => el.disabled = !on);
   $$('#dith button').forEach(b => { b.disabled = false; b.classList.toggle('on', b.dataset.di === doc.dither) });
   $$('#dens button').forEach(b => b.classList.toggle('on', +b.dataset.d === density));
+  $$('#anti button').forEach(b => b.classList.toggle('on', +b.dataset.aw === anti));
   $$('#paper button').forEach(b => b.classList.toggle('on', b.dataset.pp === doc.paper));
   $('#mirrorPage').classList.toggle('on', doc.mirror); $('#prevBtn').classList.toggle('on', preview);
   if (!L) return;
@@ -686,6 +691,7 @@ $('#cropPre').onclick = e => { const b = e.target.closest('button'); if (!b || !
     if (sw / sh > a) cw = sh * a; else ch = sw / a;
     const l = (sw - cw) / 2 / sw * 100, t = (sh - ch) / 2 / sh * 100; setCrop({ l, r: l, t, b: t }) }
   tx() };
+$('#anti').onclick = e => { const b = e.target.closest('button'); if (!b) return; anti = +b.dataset.aw; store.set('anti', anti); syncPanel() };
 $('#dens').onclick = e => { const b = e.target.closest('button'); if (!b) return; density = +b.dataset.d; store.set('density', density); syncPanel() };
 $('#paper').onclick = e => { const b = e.target.closest('button'); if (!b) return; doc.paper = b.dataset.pp; store.set('paper', doc.paper); invalidate(); layout(); syncPanel(); commit() };
 $('#mirrorPage').onclick = () => { doc.mirror = !doc.mirror; tx() };
@@ -885,6 +891,8 @@ async function printBits(bits, R, label) {
     st.lid = st.paper = null; await readStatus();
     if (st.lid === false) throw new Error('The lid is open. Close it and try again.');
     if (st.paper === false) throw new Error('No paper detected. Insert the stencil sheet, wait until it is pulled in, then print.');
+    await send(Uint8Array.of(0x1f, 0x11, 0x88, anti)); await sleep(120);
+    log('anti-wrinkle', ['', 'weak', 'strong', 'off'][anti]);
     const { job, rows } = packJob(bits, HEAD, R, density);
     if (!rows) throw new Error('Nothing to print yet.');
     log(`job ${label}: ${rows} rows, ${job.length} bytes`);
