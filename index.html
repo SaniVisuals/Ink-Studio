@@ -180,7 +180,7 @@ nav button.on{color:var(--acc2);background:none}
       <div class="seg" id="bandMode"></div>
       <p class="hint">Fast follows the printer's own flow control so it prints in one smooth pass. Use Safe if a print comes out shifted or stops halfway.</p>
       <label class="s">Chunk size<input type="range" id="chunk" min="20" max="244" step="1"><output></output></label>
-      <div class="row"><button id="statBtn">Read status</button><button id="copyLog">Copy log</button></div>
+      <div class="row"><button id="statBtn">Read status</button><button id="copyLog">Copy log</button><button id="clearLog">Clear log</button></div>
       <div id="log"></div>
     </details>
     <div class="pfoot"><div><b id="psum"></b><small id="pstat">Insert the stencil sheet and wait until the printer pulls it in.</small></div><button class="pri" id="printBtn">Print</button></div>
@@ -812,7 +812,11 @@ async function listSaved() {
 $('#saveBtn').onclick = saveDesign;
 
 // ================= bluetooth =================
-const log = (...a) => { const el = $('#log'); el.textContent += a.join(' ') + '\n'; el.scrollTop = 1e9 };
+// the log is kept on the phone, so it survives a reload (last ~30 KB)
+let logSave = 0;
+const log = (...a) => { const el = $('#log'); el.textContent += `${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} ${a.join(' ')}\n`; el.scrollTop = 1e9;
+  clearTimeout(logSave); logSave = setTimeout(() => { try { localStorage.setItem('ss_log', el.textContent.slice(-30000)) } catch {} }, 300) };
+{ const old = (() => { try { return localStorage.getItem('ss_log') || '' } catch { return '' } })(); if (old) $('#log').textContent = old + '--- page reloaded ---\n' }
 const hex = u8 => [...u8].map(b => b.toString(16).padStart(2, '0')).join(' ');
 let dev = null, wch = null, busy = false, maxPkt = 244;
 const CR = { seen: false, tokens: 0, per: 5, sent: 0, waiter: null, echo: 0 };
@@ -947,6 +951,7 @@ async function printBits(bits, R, label) {
 }
 $('#conn').onclick = connect;
 $('#statBtn').onclick = readStatus;
+$('#clearLog') && ($('#clearLog').onclick = () => { $('#log').textContent = ''; try { localStorage.removeItem('ss_log') } catch {} toast('Log cleared') });
 $('#copyLog').onclick = async () => { try { await navigator.clipboard.writeText($('#log').textContent); toast('Log copied') } catch { toast('Copy failed') } };
 let printArmed = 0;
 $('#printBtn').onclick = () => {
