@@ -817,13 +817,13 @@ const hex = u8 => [...u8].map(b => b.toString(16).padStart(2, '0')).join(' ');
 let dev = null, wch = null, busy = false, maxPkt = 244;
 const CR = { seen: false, tokens: 0, per: 5, sent: 0, waiter: null, echo: 0 };
 let sendMode = store.get('sendMode', 'fast');
-let bandMode = store.get('bandMode', 'one');      // 'one': whole page as one image (M08F Plus treats each block as a new job)
+let bandMode = store.get('bandMode2', 'blocks');      // 'one': whole page as one image (M08F Plus treats each block as a new job)
 const st = { battery: null, lid: null, paper: null };
 let doneWaiter = null;
 seg('#sendMode', [['fast', 'Fast (smooth)'], ['safe', 'Safe (slow)']], 'sm');
 seg('#bandMode', [['one', 'Whole page at once'], ['blocks', 'In blocks (old)']], 'bm');
 const bmUI = () => $$('#bandMode button').forEach(b => b.classList.toggle('on', b.dataset.bm === bandMode)); bmUI();
-$('#bandMode').onclick = e => { const b = e.target.closest('button'); if (b) { bandMode = b.dataset.bm; store.set('bandMode', bandMode); bmUI() } };
+$('#bandMode').onclick = e => { const b = e.target.closest('button'); if (b) { bandMode = b.dataset.bm; store.set('bandMode2', bandMode); bmUI() } };
 const smUI = () => $$('#sendMode button').forEach(b => b.classList.toggle('on', b.dataset.sm === sendMode)); smUI();
 $('#sendMode').onclick = e => { const b = e.target.closest('button'); if (b) { sendMode = b.dataset.sm; store.set('sendMode', sendMode); smUI() } };
 const chunkEl = $('#chunk'); chunkEl.value = store.get('chunk', 244); setOut(chunkEl);
